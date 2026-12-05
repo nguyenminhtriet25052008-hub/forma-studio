@@ -45,6 +45,18 @@ File thực thi trên Windows nằm tại `apps/forma-studio/src-tauri/target/re
 
 ---
 
+## Tác giả & Liên hệ
+
+- **Tác giả:** **Nguyễn Minh Triết** (`@nguyenminhtriet25052008-hub`)
+- **Đơn vị:** Sinh viên khóa 2026, Khoa Điện - Điện tử, Trường Đại học Bách Khoa TP.HCM (**HCMUT**, ĐHQG-HCM)
+- **GitHub:** [https://github.com/nguyenminhtriet25052008-hub](https://github.com/nguyenminhtriet25052008-hub)
+- **Liên hệ / Góp ý:** Mọi báo lỗi, góp ý quy chuẩn bản vẽ TCVN / ISO 1101 hoặc trao đổi kỹ thuật vui lòng mở [Issue](https://github.com/nguyenminhtriet25052008-hub/forma-studio/issues) trực tiếp trên repository.
+
+---
+
 ## Bản quyền & Nguồn gốc
 
-Phát triển mở rộng từ dự án [Forma](https://github.com/wrong-nebula/forma) theo giấy phép **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — xem chi tiết trong [`LICENSE`](LICENSE).
+Phát triển mở rộng từ dự án [Forma](https://github.com/wrong-nebula/forma) (`GPL-3.0-or-later`).
+
+- **Toàn bộ dự án & bản build hợp nhất ([`LICENSE`](LICENSE)):** Tuân theo giấy phép **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** cho toàn bộ các crate Rust liên kết với lõi `Forma` và file thực thi đóng gói.
+- **Phần giao diện UI & Skill viết mới ([`LICENSE-MIT`](LICENSE-MIT)):** Riêng mã nguồn giao diện React/TypeScript (`apps/forma-studio/src/`) và bộ skill/script độc lập (`skills/forma/`) được cấp phép thêm theo giấy phép **MIT** trong tệp [`LICENSE-MIT`](LICENSE-MIT).

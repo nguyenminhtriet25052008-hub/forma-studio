@@ -94,8 +94,18 @@ node skills/forma/scripts/stamp_glb.mjs prop.glb --track game --mood studio
 
 ---
 
-## Upstream Attribution & License
+## Author & Contact
+
+- **Author:** **Nguyễn Minh Triết** (`@nguyenminhtriet25052008-hub`)
+- **Affiliation:** Student (Cohort 2026), Faculty of Electrical and Electronics Engineering, Ho Chi Minh City University of Technology (**HCMUT**, VNU-HCM)
+- **GitHub:** [https://github.com/nguyenminhtriet25052008-hub](https://github.com/nguyenminhtriet25052008-hub)
+- **Contact / Feedback:** Please open an [Issue](https://github.com/nguyenminhtriet25052008-hub/forma-studio/issues) on this repository for bug reports, TCVN / ISO 1101 drafting standard feedback, or collaboration.
+
+---
+
+## Upstream Attribution & Licensing
 
 Built upon [Forma](https://github.com/wrong-nebula/forma) (`GPL-3.0-or-later`) with original upstream engine crates (`forma-core`, `forma-lang`, `forma-cli`, `forma-mcp`, `forma-wasm`, `forma-server`, `forma-print`) preserved and extended with `crates/forma-drawing`, `apps/forma-studio`, and `skills/forma`.
 
-Licensed under **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [`LICENSE`](LICENSE).
+- **Project & Combined Distributions (`LICENSE`):** GNU General Public License v3.0 or later (**`GPL-3.0-or-later`**), governing all Rust crates linked against `Forma` and compiled binaries.
+- **Standalone Frontend UI & Skill Pack (`LICENSE-MIT`):** Newly authored frontend React/TypeScript UI code (`apps/forma-studio/src/`) and standalone AI agent skill scripts (`skills/forma/`) are additionally licensed under the **MIT License** (`LICENSE-MIT`).
