@@ -49,8 +49,9 @@ File thực thi trên Windows nằm tại `apps/forma-studio/src-tauri/target/re
 
 - **Tác giả:** **Nguyễn Minh Triết** (`@nguyenminhtriet25052008-hub`)
 - **Đơn vị:** Sinh viên khóa 2026, Khoa Điện - Điện tử, Trường Đại học Bách Khoa TP.HCM (**HCMUT**, ĐHQG-HCM)
+- **Email:** [nguyenminhtriet25052008@gmail.com](mailto:nguyenminhtriet25052008@gmail.com)
 - **GitHub:** [https://github.com/nguyenminhtriet25052008-hub](https://github.com/nguyenminhtriet25052008-hub)
-- **Liên hệ / Góp ý:** Mọi báo lỗi, góp ý quy chuẩn bản vẽ TCVN / ISO 1101 hoặc trao đổi kỹ thuật vui lòng mở [Issue](https://github.com/nguyenminhtriet25052008-hub/forma-studio/issues) trực tiếp trên repository.
+- **Góp ý / Trao đổi:** Gửi email trực tiếp hoặc mở [Issue](https://github.com/nguyenminhtriet25052008-hub/forma-studio/issues) trên repository khi có báo lỗi hay góp ý quy chuẩn bản vẽ TCVN / ISO 1101.
 
 ---
 

@@ -98,8 +98,9 @@ node skills/forma/scripts/stamp_glb.mjs prop.glb --track game --mood studio
 
 - **Author:** **Nguyễn Minh Triết** (`@nguyenminhtriet25052008-hub`)
 - **Affiliation:** Student (Cohort 2026), Faculty of Electrical and Electronics Engineering, Ho Chi Minh City University of Technology (**HCMUT**, VNU-HCM)
+- **Email:** [nguyenminhtriet25052008@gmail.com](mailto:nguyenminhtriet25052008@gmail.com)
 - **GitHub:** [https://github.com/nguyenminhtriet25052008-hub](https://github.com/nguyenminhtriet25052008-hub)
-- **Contact / Feedback:** Please open an [Issue](https://github.com/nguyenminhtriet25052008-hub/forma-studio/issues) on this repository for bug reports, TCVN / ISO 1101 drafting standard feedback, or collaboration.
+- **Issues / Feedback:** Open an [Issue](https://github.com/nguyenminhtriet25052008-hub/forma-studio/issues) on this repository for bug reports, TCVN / ISO 1101 drafting feedback, or collaboration.
 
 ---
 
