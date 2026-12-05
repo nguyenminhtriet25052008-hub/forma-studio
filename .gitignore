@@ -26,3 +26,8 @@ notes/
 
 # Local experimental workspace (independent Cargo workspace & git repo)
 caulker/
+
+# Forma Studio desktop app build outputs & dependencies
+apps/forma-studio/src-tauri/target/
+apps/forma-studio/dist/
+apps/forma-studio/node_modules/

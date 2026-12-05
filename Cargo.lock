@@ -22,6 +22,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "forma-drawing"
+version = "0.4.5"
+dependencies = [
+ "forma-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "forma-lang"
 version = "0.4.5"
 dependencies = [

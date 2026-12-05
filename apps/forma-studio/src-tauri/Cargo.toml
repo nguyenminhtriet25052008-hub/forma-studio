@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "forma-studio"
+version = "0.4.5"
+description = "Forma Studio — Native Dual-Mode CAD (AutoCAD/TCVN) & Game Model (UE5) Viewer"
+edition = "2021"
+
+[lib]
+name = "forma_studio_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+forma-core = { path = "../../../crates/forma-core" }
+forma-lang = { path = "../../../crates/forma-lang" }
+forma-drawing = { path = "../../../crates/forma-drawing" }
+
+[profile.release]
+lto = "thin"
+strip = true

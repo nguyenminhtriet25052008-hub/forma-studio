@@ -1,0 +1,503 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 12px;
+  background: #1b1f26;
+  color: #dce2ea;
+}
+
+.app-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+/* Top Document Tab Bar (AutoCAD Start | Drawing1 inspired) */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  background: #181b20;
+  border-bottom: 1px solid #2d333d;
+  padding: 0 8px;
+  gap: 8px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: 0.3px;
+  color: #f1f5f9;
+  padding-right: 10px;
+  border-right: 1px solid #2f3540;
+}
+
+.brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: #2b323d;
+  border: 1px solid #4b5563;
+  font-weight: 800;
+  font-size: 11px;
+  color: #ffffff;
+}
+
+.doc-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1;
+  height: 100%;
+  overflow-x: auto;
+}
+
+.doc-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  background: #232730;
+  border: 1px solid #303744;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  color: #9aa5b4;
+  cursor: pointer;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.doc-tab.active {
+  background: #2e3440;
+  color: #ffffff;
+  border-color: #4b5563;
+  font-weight: 600;
+}
+
+.doc-tab .tag {
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 2px;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.tag-cad { background: #3b4252; color: #e5e9f0; border: 1px solid #64748b; }
+.tag-game { background: #1e3a5f; color: #93c5fd; border: 1px solid #3b82f6; }
+
+.doc-tab .close-x {
+  margin-left: 2px;
+  opacity: 0.6;
+  font-size: 13px;
+  line-height: 1;
+}
+.doc-tab .close-x:hover { opacity: 1; color: #f87171; }
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mode-switch {
+  display: inline-flex;
+  background: #12151a;
+  border: 1px solid #333a45;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.mode-switch button {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-switch button.active-cad {
+  background: #475569;
+  color: #ffffff;
+}
+
+.mode-switch button.active-game {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+/* AutoCAD Style Ribbon (CAD Mode) */
+.cad-ribbon {
+  display: flex;
+  align-items: stretch;
+  height: 62px;
+  background: #2b3038;
+  border-bottom: 1px solid #3f4754;
+  padding: 4px 10px;
+  gap: 10px;
+  overflow-x: auto;
+}
+
+.ribbon-group {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-right: 10px;
+  border-right: 1px solid #3f4754;
+}
+
+.ribbon-group:last-child { border-right: none; }
+
+.ribbon-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ribbon-label {
+  font-size: 10px;
+  color: #94a3b8;
+  text-align: center;
+  margin-top: 2px;
+}
+
+.btn {
+  background: #363d48;
+  color: #e2e8f0;
+  border: 1px solid #4c5666;
+  border-radius: 3px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn:hover { background: #434c59; }
+.btn.active { background: #e2e8f0; color: #0f172a; border-color: #ffffff; font-weight: 600; }
+.btn.primary { background: #2563eb; border-color: #3b82f6; color: #ffffff; font-weight: 600; }
+.btn.primary:hover { background: #1d4ed8; }
+.btn-sm { padding: 3px 7px; font-size: 11px; }
+
+/* Main Workspace */
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.viewport-area {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Start Screen */
+.start-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: #1e232a;
+  padding: 24px;
+}
+
+.start-card {
+  width: 640px;
+  max-width: 94vw;
+  background: #252b34;
+  border: 1px solid #3b4452;
+  border-radius: 6px;
+  padding: 26px 28px;
+}
+
+.start-card h1 {
+  font-size: 20px;
+  color: #f8fafc;
+  margin-bottom: 6px;
+}
+
+.start-card p {
+  font-size: 12.5px;
+  color: #94a3b8;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.start-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.start-mode-box {
+  background: #1d2229;
+  border: 1px solid #353e4b;
+  border-radius: 5px;
+  padding: 12px;
+}
+
+.start-mode-box h3 {
+  font-size: 12.5px;
+  color: #f1f5f9;
+  margin-bottom: 4px;
+}
+
+.start-mode-box span {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.45;
+  display: block;
+}
+
+/* Side Inspector Panel (TCVN Properties / UE5 Outliner + Details) */
+.side-panel {
+  width: 292px;
+  background: #20242b;
+  border-left: 1px solid #343b46;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 10px;
+  gap: 10px;
+}
+
+.panel-sec {
+  background: #181c22;
+  border: 1px solid #2e343f;
+  border-radius: 4px;
+  padding: 9px;
+}
+
+.panel-sec h4 {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #94a3b8;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #282e38;
+  padding-bottom: 4px;
+}
+
+.form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+}
+
+.form-row label { color: #cbd5e1; white-space: nowrap; }
+
+.form-row input[type="text"],
+.form-row select {
+  flex: 1;
+  min-width: 0;
+  background: #111419;
+  border: 1px solid #38404d;
+  color: #f1f5f9;
+  border-radius: 3px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+}
+
+.form-row input[type="range"] {
+  flex: 1;
+  accent-color: #94a3b8;
+}
+
+/* Bottom AutoCAD Model | Layout + Status Bar */
+.cad-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  background: #1a1e24;
+  border-top: 1px solid #323944;
+  padding: 0 10px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.layout-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.layout-tab {
+  background: #252b34;
+  border: 1px solid #3a4250;
+  color: #cbd5e1;
+  padding: 3px 12px;
+  border-radius: 3px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.layout-tab.active {
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 700;
+  border-color: #ffffff;
+}
+
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+
+/* UE5 Mode Top Viewport Bar */
+.ue-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  background: #15171c;
+  border-bottom: 1px solid #2b303a;
+  padding: 0 10px;
+  gap: 8px;
+}
+
+.ue-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ue-pill {
+  background: #232730;
+  color: #dce2ea;
+  border: 1px solid #39414f;
+  border-radius: 3px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ue-pill.on { background: #2563eb; border-color: #60a5fa; color: #ffffff; font-weight: 600; }
+
+.outliner-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.outliner-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: #20252e;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.outliner-item:hover { background: #2b323e; }
+.outliner-item.hidden-node { opacity: 0.45; }
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  font-size: 11px;
+}
+.stat-k { color: #94a3b8; }
+.stat-v { color: #f1f5f9; text-align: right; font-family: Consolas, monospace; }
+
+/* 2D TCVN Sheet Viewer */
+.sheet-canvas {
+  width: 100%;
+  height: 100%;
+  background: #2b3038;
+  overflow: hidden;
+  position: relative;
+  cursor: grab;
+}
+.sheet-canvas.dim-mode { cursor: crosshair; }
+.sheet-canvas:active { cursor: grabbing; }
+
+.sheet-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  box-shadow: 0 10px 32px rgba(0,0,0,0.45);
+}
+
+.toast {
+  position: fixed;
+  bottom: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  padding: 6px 14px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  z-index: 999;
+}
+
+.ribbon-input {
+  background: #14181f;
+  border: 1px solid #475569;
+  color: #f1f5f9;
+  border-radius: 3px;
+  padding: 2px 5px;
+  font-size: 11px;
+  height: 24px;
+}
+
+.qc-badge {
+  float: right;
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+.qc-pass { background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
+.qc-warn { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
+
+.qc-list {
+  list-style: disc;
+  padding-left: 14px;
+  font-size: 10.5px;
+  color: #fdba74;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
