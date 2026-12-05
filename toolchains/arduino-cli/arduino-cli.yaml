@@ -1,0 +1,4 @@
+directories:
+  data: C:/FormaStudio/toolchains/arduino-cli/data
+  downloads: C:/FormaStudio/toolchains/arduino-cli/downloads
+  user: C:/FormaStudio/toolchains/arduino-cli/user

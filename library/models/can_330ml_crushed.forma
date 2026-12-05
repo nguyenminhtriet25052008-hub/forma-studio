@@ -1,0 +1,23 @@
+# @forma:track=cad
+units("mm")
+
+# Aluminum Beverage Can 330ml — Crushed Accordion Profile (after 80 mm compaction stroke)
+# Crushed dimensions: OD = 72.0 mm, H = 35.0 mm, centered at Z = 0 (-17.5 .. +17.5)
+can_330ml_crushed = revolve([
+  (0.0,  -16.0),
+  (26.0, -16.0),
+  (30.0, -17.5),
+  (34.5, -15.0),
+  (36.0, -11.0),
+  (31.5,  -7.0),
+  (36.0,  -2.5),
+  (31.0,   2.0),
+  (35.8,   6.5),
+  (31.5,  11.0),
+  (34.0,  14.5),
+  (28.5,  17.5),
+  (25.5,  17.5),
+  (24.5,  15.5),
+  (0.0,   15.5)
+], segs=48)
+  | mat("alu_can_crushed", color=(0.64, 0.66, 0.68), metallic=0.72, roughness=0.45)

@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "description": "Forma Studio built-in reusable Mechatronics Component Catalog (MCUs, Drivers, Motors, Transmissions, Sensors, Spawnables)",
+  "mcus": [
+    {
+      "id": "arduino_uno",
+      "family": "avr_atmega328p",
+      "board": "arduino:avr:uno",
+      "clock_hz": 16000000,
+      "status": "built_in",
+      "pins_digital": ["D0","D1","D2","D3","D4","D5","D6","D7","D8","D9","D10","D11","D12","D13"],
+      "pins_pwm": ["D3","D5","D6","D9","D10","D11"],
+      "pins_analog": ["A0","A1","A2","A3","A4","A5"],
+      "i2c": { "sda": "A4", "scl": "A5" }
+    },
+    {
+      "id": "arduino_nano",
+      "family": "avr_atmega328p",
+      "board": "arduino:avr:nano",
+      "clock_hz": 16000000,
+      "status": "built_in"
+    },
+    {
+      "id": "esp32_devkit",
+      "family": "esp32_xtensa",
+      "board": "esp32:esp32:esp32",
+      "clock_hz": 240000000,
+      "status": "adapter_slot_ready"
+    },
+    {
+      "id": "stm32_bluepill",
+      "family": "arm_cortex_m3",
+      "board": "STMicroelectronics:stm32:GenF1",
+      "clock_hz": 72000000,
+      "status": "adapter_slot_ready"
+    }
+  ],
+  "drivers": [
+    {
+      "id": "l298n",
+      "kind": "l298n",
+      "v_drop_base": 1.8,
+      "v_drop_per_amp": 0.34,
+      "max_current_a": 2.0,
+      "notes": "Dual H-Bridge Darlington (~2.1V drop at 0.88A, supports Active Brake IN1=IN2=HIGH)"
+    },
+    {
+      "id": "tb6612fng",
+      "kind": "mosfet_bridge",
+      "r_ds_on_ohm": 0.25,
+      "max_current_a": 1.2,
+      "notes": "Low-drop MOSFET dual H-Bridge"
+    },
+    {
+      "id": "solenoid_12v_10n",
+      "kind": "solenoid",
+      "rated_current_a": 0.50,
+      "unlock_time_ms": 60.0,
+      "notes": "12V 10N push-pull mechanical lock pin"
+    },
+    {
+      "id": "shunt_lm358_10x",
+      "kind": "shunt_op_amp",
+      "r_shunt_ohm": 0.1,
+      "gain": 10.0,
+      "v_ref": 5.0,
+      "notes": "1.0 V/A output (1.8A -> 1.80V -> ADC 368)"
+    }
+  ],
+  "motors": [
+    {
+      "id": "dc_555_12v_100to1",
+      "label": "DC 12V 555 + Gearbox 1:100 (80 RPM / 15 kgf·cm)",
+      "v_nom": 12.0,
+      "r_a_ohm": 3.1,
+      "l_a_h": 0.006,
+      "k_t_nm_per_a": 1.02,
+      "k_e_v_per_rads": 1.38,
+      "inertia_kgm2": 0.004,
+      "damping_nms": 0.008,
+      "coulomb_friction_nm": 0.12
+    },
+    {
+      "id": "dc_ga25_12v_130rpm",
+      "label": "DC 12V GA25-370 Gearmotor (130 RPM)",
+      "v_nom": 12.0,
+      "r_a_ohm": 2.4,
+      "l_a_h": 0.004,
+      "k_t_nm_per_a": 0.55,
+      "k_e_v_per_rads": 0.82,
+      "inertia_kgm2": 0.002,
+      "damping_nms": 0.004,
+      "coulomb_friction_nm": 0.04
+    }
+  ],
+  "transmissions": [
+    {
+      "id": "leadscrew_t8x8",
+      "lead_mm": 8.0,
+      "pitch_dia_mm": 7.0,
+      "friction_mu": 0.18,
+      "efficiency_lubricated": 0.45,
+      "efficiency_dry": 0.35,
+      "lead_angle_deg": 19.99,
+      "self_locking": false
+    },
+    {
+      "id": "leadscrew_t8x2",
+      "lead_mm": 2.0,
+      "pitch_dia_mm": 7.0,
+      "friction_mu": 0.18,
+      "efficiency_lubricated": 0.28,
+      "lead_angle_deg": 5.20,
+      "self_locking": true
+    }
+  ],
+  "spawnables": [
+    {
+      "id": "can_predented",
+      "label": "Lon 330ml bóp mồi (Đỉnh ≤450N, Ép 200N)",
+      "diameter_mm": 66.0,
+      "height_mm": 115.0,
+      "crushed_diameter_mm": 72.0,
+      "crushed_height_mm": 35.0,
+      "peak_force_n": 420.0,
+      "crush_plateau_n": 200.0
+    },
+    {
+      "id": "can_intact",
+      "label": "Lon 330ml nguyên vẹn (ALF 1100N — Test Quá Dòng)",
+      "diameter_mm": 66.0,
+      "height_mm": 115.0,
+      "crushed_diameter_mm": 72.0,
+      "crushed_height_mm": 35.0,
+      "peak_force_n": 1100.0,
+      "crush_plateau_n": 260.0
+    }
+  ]
+}

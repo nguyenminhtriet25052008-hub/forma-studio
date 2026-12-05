@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "name": "Benchmark 1: Gear Pair (12T:24T) + T8x8 Leadscrew",
+  "description": "Open mechatronics test bench verifying DC motor ODE, 2:1 spur gear meshing ratio & torque multiplication, T8x8 leadscrew translation, and Arduino Uno endstop reversal.",
+  "model": {
+    "path": "bench_model.glb",
+    "units": "mm"
+  },
+  "mcu": {
+    "family": "avr_atmega328p",
+    "board": "arduino:avr:uno",
+    "clock_hz": 16000000,
+    "sketch_path": "firmware/bench_sketch/bench_sketch.ino",
+    "hex_path": "firmware/build/bench_sketch.ino.hex",
+    "builtin_firmware": "gear_bench"
+  },
+  "circuit": {
+    "power_rails": [
+      { "id": "V12", "voltage": 12.0, "max_current_a": 5.0, "r_internal_ohm": 0.04 }
+    ],
+    "components": [
+      {
+        "kind": "l298n",
+        "id": "l298n",
+        "rail": "V12",
+        "pin_in1": "D5",
+        "pin_in2": "D7",
+        "pin_ena": "D6",
+        "motor_id": "motor_bench",
+        "v_drop_base": 1.8,
+        "v_drop_per_amp": 0.34
+      },
+      {
+        "kind": "shunt_op_amp",
+        "id": "shunt_a0",
+        "source_motor_id": "motor_bench",
+        "pin_adc": "A0",
+        "r_shunt_ohm": 0.1,
+        "gain": 10.0,
+        "v_ref": 5.0
+      },
+      { "kind": "led", "id": "LED_FWD", "pin": "D11", "color": "green", "label": "UP" },
+      { "kind": "led", "id": "LED_REV", "pin": "D12", "color": "red", "label": "DOWN" },
+      { "kind": "lcd1602_i2c", "id": "lcd", "address": 39 }
+    ]
+  },
+  "mechanics": {
+    "joints": [
+      {
+        "kind": "revolute",
+        "id": "j_pinion",
+        "node": "gear_pinion",
+        "pivot_mm": [0.0, 0.0, 22.0],
+        "axis": [0.0, 0.0, 1.0],
+        "initial_deg": 0.0
+      },
+      {
+        "kind": "revolute",
+        "id": "j_wheel",
+        "node": "gear_wheel_screw",
+        "pivot_mm": [36.0, 0.0, 22.0],
+        "axis": [0.0, 0.0, 1.0],
+        "initial_deg": 0.0
+      },
+      {
+        "kind": "prismatic",
+        "id": "j_carriage",
+        "node": "sliding_carriage",
+        "axis": [0.0, 0.0, 1.0],
+        "origin_mm": 50.0,
+        "min_mm": 0.0,
+        "max_mm": 80.0,
+        "initial_mm": 0.0
+      }
+    ],
+    "motors": [
+      {
+        "id": "motor_bench",
+        "drive_joint": "j_pinion",
+        "v_nom": 12.0,
+        "r_a_ohm": 2.4,
+        "l_a_h": 0.004,
+        "k_t_nm_per_a": 0.55,
+        "k_e_v_per_rads": 0.82,
+        "inertia_kgm2": 0.002,
+        "damping_nms": 0.004,
+        "coulomb_friction_nm": 0.04,
+        "direction_sign": 1.0
+      }
+    ],
+    "gear_pairs": [
+      {
+        "id": "gp_12_24",
+        "driver_joint": "j_pinion",
+        "driven_joint": "j_wheel",
+        "z_driver": 12,
+        "z_driven": 24,
+        "efficiency": 0.95,
+        "direction": -1.0
+      }
+    ],
+    "leadscrews": [
+      {
+        "id": "ls_t8x8",
+        "rot_joint": "j_wheel",
+        "linear_joint": "j_carriage",
+        "lead_mm": 8.0,
+        "pitch_dia_mm": 7.0,
+        "friction_mu": 0.18,
+        "efficiency_override": 0.45,
+        "direction_sign": -1.0
+      }
+    ]
+  },
+  "sensors": [
+    {
+      "kind": "endstop",
+      "id": "lim_top",
+      "pin": "D3",
+      "joint_id": "j_carriage",
+      "compare": ">=",
+      "threshold": 79.0,
+      "active_low": true
+    },
+    {
+      "kind": "endstop",
+      "id": "lim_bot",
+      "pin": "D4",
+      "joint_id": "j_carriage",
+      "compare": "<=",
+      "threshold": 1.0,
+      "active_low": true
+    }
+  ],
+  "physics3d": {
+    "gravity_z": -9.81
+  }
+}

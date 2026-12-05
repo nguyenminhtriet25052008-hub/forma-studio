@@ -1,0 +1,52 @@
+# @forma:track=cad
+units("mm")
+
+# Golden Benchmark 1: Open Electro-Mechanical Test Bench
+# DC 12V Motor -> 12T Pinion -> 24T Wheel (2:1 ratio) -> T8x8 Leadscrew -> Sliding Carriage
+# Origin: Pinion center at (0, 0, Z), Wheel & Leadscrew axis at (36, 0, Z) [cd = m*(12+24)/2 = 36 mm]
+
+m = 2.0
+z1 = 12
+z2 = 24
+cd = m * (z1 + z2) / 2.0
+
+# 1. Rigid Base & Guide Frame
+_base = box(120, 70, 12, at=(22, 0, 6)) | bevel(vertical, 3.0, segs=2)
+_col_l = cyl(4.0, 145, segs=20, at=(cd, -24, 84.5))
+_col_r = cyl(4.0, 145, segs=20, at=(cd,  24, 84.5))
+_top_bridge = box(40, 64, 10, at=(cd, 0, 158)) | cut(cyl(5.0, 16, segs=20, at=(cd, 0, 158)))
+_motor_mount = box(34, 44, 6, at=(0, 0, 15)) | cut(cyl(11.0, 14, segs=24, at=(0, 0, 15)))
+
+bench_frame = _base
+  | add(_col_l)
+  | add(_col_r)
+  | add(_top_bridge)
+  | add(_motor_mount)
+  | mat("frame_gray", color=(0.56, 0.59, 0.62), metallic=0.25, roughness=0.55)
+
+# 2. DC Motor Housing at (0, 0)
+motor_housing = cyl(15.0, 38.0, segs=32, at=(0, 0, -14))
+  | mat("motor_dark", color=(0.38, 0.40, 0.43), metallic=0.55, roughness=0.4)
+
+# 3. 12T Pinion Gear on Motor Shaft (pivots at 0, 0, 22 around +Z)
+gear_pinion = gear(z1, module=m, h=10.0, bore=4.0, z0=18.0)
+  | add(cyl(3.0, 24.0, segs=24, at=(0, 0, 18.0)))
+  | mat("pinion_steel", color=(0.74, 0.77, 0.80), metallic=0.85, roughness=0.25)
+
+# 4. 24T Driven Wheel + Coaxial T8x8 Leadscrew Shaft (pivots at 36, 0, 22 around +Z)
+_wheel = gear(z2, module=m, h=10.0, bore=4.0, z0=18.0)
+  | rot(0, 0, 180.0 / z2)
+  | move(cd, 0, 0)
+_screw = cyl(3.3, 142.0, segs=24, at=(cd, 0, 88.0))
+  | add(thread(3.1, 4.0, 2.0, 52) | move(cd, 0, 36.0))
+gear_wheel_screw = _wheel
+  | add(_screw)
+  | mat("wheel_brass", color=(0.78, 0.72, 0.58), metallic=0.82, roughness=0.30)
+
+# 5. Sliding Carriage with Leadscrew Nut & Guide Bushings (prismatic Z = 50..130, initial Z=50 -> disp=0)
+sliding_carriage = box(28, 60, 16, at=(cd, 0, 50.0))
+  | bevel(vertical, 2.0, segs=2)
+  | cut(cyl(4.2, 24, segs=20, at=(cd, 0, 50.0)))
+  | cut(cyl(4.2, 24, segs=20, at=(cd, -24, 50.0)))
+  | cut(cyl(4.2, 24, segs=20, at=(cd,  24, 50.0)))
+  | mat("carriage_alu", color=(0.68, 0.72, 0.76), metallic=0.6, roughness=0.35)

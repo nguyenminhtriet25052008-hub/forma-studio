@@ -1,33 +1,32 @@
-# Rust build artifacts
-/target
+# Rust / Cargo build artifacts
+/target/
+**/target/
 **/*.rs.bk
-*.ar_bak
-*.bak
+*.pdb
 
-# Python / OS / Editor
-__pycache__/
-*.py[cod]
+# Node / Vite / Studio build artifacts
+**/node_modules/
+/studio/dist/
+/forma-studio.exe
+*.exe
+
+# Portable toolchain binaries & downloaded cores (re-installed locally)
+/toolchains/arduino-cli/data/
+/toolchains/arduino-cli/downloads/
+/toolchains/arduino-cli/_build_cache/
+/toolchains/arduino-cli/*.exe
+
+# Large local PBR/HDRI asset library
+/assets/pbr_library/
+
+# Local private demo (excluded from push per user request)
+/examples/thung_nen_lon_40l/
+
+# QA outputs & temporary files
+**/qa_sim_*.json
+**/qa_tcvn_check/
+**/qa_snapshots/
+verify_avr_e2e.mjs
+*.log
 .DS_Store
-.env
-.env.*
-
-# Ephemeral benchmark scratch
-bench/kernel_selfcheck/
-bench/ref_complex/
-bench/results/complex_abc/meshes/
-
-# npm secrets & packed tarballs
-.npmrc
-*.tgz
-node_modules/
-
-# Local working research, audit, and roadmap notes
-notes/
-
-# Local experimental workspace (independent Cargo workspace & git repo)
-caulker/
-
-# Forma Studio desktop app build outputs & dependencies
-apps/forma-studio/src-tauri/target/
-apps/forma-studio/dist/
-apps/forma-studio/node_modules/
+Thumbs.db
