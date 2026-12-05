@@ -17,7 +17,13 @@ interface Props {
   sectionAxis: SectionAxis;
   sectionRatio: number;
   hiddenParts: Set<string>;
+  partNames?: string[];
+  inspectMode?: boolean;
+  hoveredPart?: string | null;
+  inspectHint?: string;
   onCoords?: (xyz: [number, number, number]) => void;
+  onHoverPart?: (name: string | null) => void;
+  onTogglePart?: (name: string) => void;
 }
 
 function b64ToBuf(b64: string): ArrayBuffer {
@@ -37,7 +43,13 @@ export const CadViewport3D: React.FC<Props> = ({
   sectionAxis,
   sectionRatio,
   hiddenParts,
+  partNames = [],
+  inspectMode = false,
+  hoveredPart = null,
+  inspectHint,
   onCoords,
+  onHoverPart,
+  onTogglePart,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<{
@@ -51,14 +63,36 @@ export const CadViewport3D: React.FC<Props> = ({
     bounds: THREE.Box3;
     center: THREE.Vector3;
     radius: number;
+    meshes: THREE.Mesh[];
     edgeLines: THREE.LineSegments[];
+    inspectMode: boolean;
+    sectionEnabled: boolean;
+    lastHoveredPart: string | null;
+    downPos: { x: number; y: number } | null;
+    partNameSet: Set<string>;
+    onCoords?: (xyz: [number, number, number]) => void;
+    onHoverPart?: (name: string | null) => void;
+    onTogglePart?: (name: string) => void;
   }>({
     clipPlane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 100),
     bounds: new THREE.Box3(),
     center: new THREE.Vector3(),
     radius: 1,
+    meshes: [],
     edgeLines: [],
+    inspectMode: false,
+    sectionEnabled: false,
+    lastHoveredPart: null,
+    downPos: null,
+    partNameSet: new Set(partNames),
   });
+
+  stateRef.current.inspectMode = inspectMode;
+  stateRef.current.sectionEnabled = sectionEnabled;
+  stateRef.current.partNameSet = new Set(partNames);
+  stateRef.current.onCoords = onCoords;
+  stateRef.current.onHoverPart = onHoverPart;
+  stateRef.current.onTogglePart = onTogglePart;
 
   // Init WebGL & load monochrome CAD mesh
   useEffect(() => {
@@ -95,7 +129,9 @@ export const CadViewport3D: React.FC<Props> = ({
     st.camera = camera;
     st.controls = controls;
     st.grid = grid;
+    st.meshes = [];
     st.edgeLines = [];
+    st.lastHoveredPart = null;
 
     const edgeMat = new THREE.LineBasicMaterial({
       color: 0x16191e,
@@ -103,6 +139,19 @@ export const CadViewport3D: React.FC<Props> = ({
       opacity: 0.55,
       clippingPlanes: [],
     });
+
+    const resolvePartName = (obj: THREE.Object3D, root: THREE.Object3D): string | null => {
+      let cur: THREE.Object3D | null = obj;
+      let fallback: string | null = null;
+      while (cur && cur !== root) {
+        if (cur.name && cur.name !== "__cad_edges") {
+          if (st.partNameSet.has(cur.name)) return cur.name;
+          if (!fallback) fallback = cur.name;
+        }
+        cur = cur.parent;
+      }
+      return fallback;
+    };
 
     new GLTFLoader().parse(b64ToBuf(glbBase64), "", (gltf) => {
       const root = gltf.scene;
@@ -114,6 +163,9 @@ export const CadViewport3D: React.FC<Props> = ({
             ? orig.color.r * 0.299 + orig.color.g * 0.587 + orig.color.b * 0.114
             : 0.72;
           const g = Math.max(0.36, Math.min(0.86, lum));
+          const partName = resolvePartName(m, root);
+          m.userData.__cadGray = g;
+          m.userData.__partName = partName;
           m.material = new THREE.MeshStandardMaterial({
             color: new THREE.Color(g, g, g),
             roughness: 0.72,
@@ -121,9 +173,11 @@ export const CadViewport3D: React.FC<Props> = ({
             side: THREE.DoubleSide,
             clippingPlanes: [],
           });
-          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 24), edgeMat);
+          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 24), edgeMat.clone());
           edges.name = "__cad_edges";
+          edges.userData.__partName = partName;
           m.add(edges);
+          st.meshes.push(m);
           st.edgeLines.push(edges);
         }
       });
@@ -147,23 +201,85 @@ export const CadViewport3D: React.FC<Props> = ({
       controls.update();
     });
 
-    // Track cursor 3D coordinates on ground plane for AutoCAD status bar
+    // Track cursor 3D coordinates + raycast part inspect
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
     const hitPt = new THREE.Vector3();
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    const isObjVisible = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+
+    const pickPartAt = (clientX: number, clientY: number): string | null => {
+      if (!st.meshes.length) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(st.meshes, false);
+      for (const h of hits) {
+        if (!isObjVisible(h.object)) continue;
+        if (st.sectionEnabled && st.clipPlane.distanceToPoint(h.point) < 0) continue;
+        const pName = (h.object.userData.__partName as string | null) ?? null;
+        if (pName) return pName;
+      }
+      return null;
+    };
+
     const onMove = (e: MouseEvent) => {
-      if (!onCoords) return;
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
-      if (raycaster.ray.intersectPlane(plane, hitPt)) {
+      if (st.onCoords && raycaster.ray.intersectPlane(plane, hitPt)) {
         // Convert glTF Y-up meters back to CAD Z-up mm
-        onCoords([hitPt.x * 1000, -hitPt.z * 1000, hitPt.y * 1000]);
+        st.onCoords([hitPt.x * 1000, -hitPt.z * 1000, hitPt.y * 1000]);
+      }
+      if (st.inspectMode) {
+        const hitPart = pickPartAt(e.clientX, e.clientY);
+        if (hitPart !== st.lastHoveredPart) {
+          st.lastHoveredPart = hitPart;
+          st.onHoverPart?.(hitPart);
+        }
       }
     };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 0) st.downPos = { x: e.clientX, y: e.clientY };
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.button === 0 && st.inspectMode && st.downPos) {
+        const dist = Math.hypot(e.clientX - st.downPos.x, e.clientY - st.downPos.y);
+        if (dist < 5) {
+          const hitPart = pickPartAt(e.clientX, e.clientY);
+          if (hitPart) {
+            st.onTogglePart?.(hitPart);
+            st.lastHoveredPart = null;
+            st.onHoverPart?.(null);
+          }
+        }
+      }
+      st.downPos = null;
+    };
+
+    const onLeave = () => {
+      if (st.lastHoveredPart !== null) {
+        st.lastHoveredPart = null;
+        st.onHoverPart?.(null);
+      }
+    };
+
     renderer.domElement.addEventListener("mousemove", onMove);
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("mouseleave", onLeave);
 
     let raf = 0;
     const animate = () => {
@@ -185,6 +301,9 @@ export const CadViewport3D: React.FC<Props> = ({
       cancelAnimationFrame(raf);
       ro.disconnect();
       renderer.domElement.removeEventListener("mousemove", onMove);
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("mouseleave", onLeave);
       controls.dispose();
       renderer.dispose();
     };
@@ -227,6 +346,17 @@ export const CadViewport3D: React.FC<Props> = ({
         if ((o as THREE.Mesh).isMesh) {
           const m = o as THREE.Mesh;
           const mat = m.material as THREE.MeshStandardMaterial;
+          const g = (m.userData.__cadGray as number) ?? 0.72;
+          const isHov = inspectMode && hoveredPart != null && m.userData.__partName === hoveredPart;
+          if (isHov) {
+            mat.color.setHex(0x60a5fa);
+            mat.emissive.setHex(0x1d4ed8);
+            mat.emissiveIntensity = 0.45;
+          } else {
+            mat.color.setRGB(g, g, g);
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+          }
           mat.wireframe = displayStyle === "wireframe";
           mat.clippingPlanes = planes;
           mat.needsUpdate = true;
@@ -236,10 +366,12 @@ export const CadViewport3D: React.FC<Props> = ({
     for (const el of st.edgeLines) {
       el.visible = displayStyle === "shaded_edges";
       const em = el.material as THREE.LineBasicMaterial;
+      const isHov = inspectMode && hoveredPart != null && el.userData.__partName === hoveredPart;
       em.clippingPlanes = planes;
-      em.color.setHex(lightBg ? 0x16191e : 0x0d0f12);
+      em.color.setHex(isHov ? 0x93c5fd : lightBg ? 0x16191e : 0x0d0f12);
+      em.opacity = isHov ? 0.95 : 0.55;
     }
-  }, [displayStyle, lightBg, showGrid, sectionEnabled, sectionAxis, sectionRatio, hiddenParts]);
+  }, [displayStyle, lightBg, showGrid, sectionEnabled, sectionAxis, sectionRatio, hiddenParts, inspectMode, hoveredPart]);
 
   // Camera preset transitions
   useEffect(() => {
@@ -260,5 +392,23 @@ export const CadViewport3D: React.FC<Props> = ({
     st.controls.update();
   }, [cameraPreset]);
 
-  return <div ref={mountRef} style={{ width: "100%", height: "100%" }} />;
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      {inspectMode && (
+        <div className="cad-inspect-hud">
+          {hoveredPart
+            ? `${hoveredPart} — ${inspectHint || "Click to hide"}`
+            : inspectHint || "Inspect Mode"}
+        </div>
+      )}
+      <div
+        ref={mountRef}
+        style={{
+          width: "100%",
+          height: "100%",
+          cursor: inspectMode ? (hoveredPart ? "pointer" : "crosshair") : "default",
+        }}
+      />
+    </div>
+  );
 };

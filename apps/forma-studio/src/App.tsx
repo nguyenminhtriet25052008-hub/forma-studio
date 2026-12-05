@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -131,6 +131,33 @@ export default function App() {
   const [cadCam, setCadCam] = useState<{ preset: CadCameraPreset; seq: number }>({ preset: "iso", seq: 0 });
   const [cadCoords, setCadCoords] = useState<[number, number, number]>([0, 0, 0]);
   const [hiddenCadParts, setHiddenCadParts] = useState<Set<string>>(new Set());
+  const [cadInspectMode, setCadInspectMode] = useState(false);
+  const [hoveredCadPart, setHoveredCadPart] = useState<string | null>(null);
+  const hoverSourceRef = useRef<"3d" | "tree">("3d");
+  const outlinerRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const toggleCadPart = useCallback((name: string) => {
+    setHiddenCadParts((prev) => {
+      const n = new Set(prev);
+      if (n.has(name)) n.delete(name);
+      else n.add(name);
+      return n;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!cadInspectMode) setHoveredCadPart(null);
+  }, [cadInspectMode]);
+
+  useEffect(() => {
+    setHoveredCadPart(null);
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!cadInspectMode || !hoveredCadPart || hoverSourceRef.current !== "3d") return;
+    const rowEl = outlinerRowRefs.current[hoveredCadPart];
+    rowEl?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [cadInspectMode, hoveredCadPart]);
 
   // 2D Interactive Annotation Tool State
   const [activeTool, setActiveTool] = useState<DrawingTool>("pan");
@@ -717,6 +744,17 @@ export default function App() {
                     <button className="btn btn-sm" onClick={() => setCadLightBg(!cadLightBg)}>
                       {cadLightBg ? (en ? "Dark Bg" : "Nen toi") : en ? "Light Bg" : "Nen sang"}
                     </button>
+                    <button
+                      className={`btn btn-sm ${cadInspectMode ? "active" : ""}`}
+                      onClick={() => setCadInspectMode((v) => !v)}
+                      title={
+                        en
+                          ? "Hover 3D model to highlight part in tree; click part to hide/show"
+                          : "Lia chuot len model de sang ten chi tiet trong bang; click de an/hien"
+                      }
+                    >
+                      {en ? "Part Inspect" : "Nhan dien CT"}
+                    </button>
                   </div>
                   <div className="ribbon-label">{en ? "CAD Display" : "Hien thi CAD"}</div>
                 </div>
@@ -991,7 +1029,24 @@ export default function App() {
                   sectionAxis={activeTab.drawingConfig.section_axis}
                   sectionRatio={activeTab.drawingConfig.section_ratio}
                   hiddenParts={hiddenCadParts}
+                  partNames={activeTab.stats.parts.map((p) => p.name)}
+                  inspectMode={cadInspectMode}
+                  hoveredPart={hoveredCadPart}
+                  inspectHint={
+                    hoveredCadPart
+                      ? en
+                        ? "Click to hide"
+                        : "Click de an"
+                      : en
+                      ? "Part Inspect: hover model to identify, click to hide"
+                      : "Che do nhan dien: lia chuot de xem ten, click de an"
+                  }
                   onCoords={setCadCoords}
+                  onHoverPart={(name) => {
+                    hoverSourceRef.current = "3d";
+                    setHoveredCadPart(name);
+                  }}
+                  onTogglePart={toggleCadPart}
                 />
               ) : (
                 <TcvnDrawingLayout
@@ -1255,24 +1310,55 @@ export default function App() {
 
               {/* 6. Parts Outliner */}
               <div className="panel-sec">
-                <h4>
-                  {en ? `Parts Tree (${activeTab.stats.parts.length})` : `Cay chi tiet (${activeTab.stats.parts.length})`}
-                </h4>
+                <div className="panel-sec-hdr">
+                  <h4>
+                    {en ? `Parts Tree (${activeTab.stats.parts.length})` : `Cay chi tiet (${activeTab.stats.parts.length})`}
+                  </h4>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button
+                      className={`panel-mini-btn ${cadInspectMode ? "active" : ""}`}
+                      onClick={() => setCadInspectMode((v) => !v)}
+                      title={
+                        en
+                          ? "Hover 3D model to highlight part; click part to hide/show"
+                          : "Bat/tat che do nhan dien chi tiết (lia chuot sang bang, click an/hien)"
+                      }
+                    >
+                      {en ? "Inspect" : "Nhan dien"}
+                    </button>
+                    {hiddenCadParts.size > 0 && (
+                      <button
+                        className="panel-mini-btn"
+                        onClick={() => setHiddenCadParts(new Set())}
+                        title={en ? "Show all hidden parts" : "Hien lai tat ca chi tiet da an"}
+                      >
+                        {en ? "Show all" : "Hien het"}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="outliner-list">
                   {activeTab.stats.parts.map((p, idx) => {
                     const hid = hiddenCadParts.has(p.name);
+                    const isHovered = cadInspectMode && hoveredCadPart === p.name;
                     return (
                       <div
                         key={`${p.name}-${idx}`}
-                        className={`outliner-item ${hid ? "hidden-node" : ""}`}
-                        onClick={() =>
-                          setHiddenCadParts((prev) => {
-                            const n = new Set(prev);
-                            if (n.has(p.name)) n.delete(p.name);
-                            else n.add(p.name);
-                            return n;
-                          })
-                        }
+                        ref={(el) => {
+                          outlinerRowRefs.current[p.name] = el;
+                        }}
+                        className={`outliner-item ${hid ? "hidden-node" : ""} ${isHovered ? "hovered-part" : ""}`}
+                        onMouseEnter={() => {
+                          if (!cadInspectMode) return;
+                          hoverSourceRef.current = "tree";
+                          setHoveredCadPart(p.name);
+                        }}
+                        onMouseLeave={() => {
+                          if (!cadInspectMode) return;
+                          hoverSourceRef.current = "tree";
+                          setHoveredCadPart((cur) => (cur === p.name ? null : cur));
+                        }}
+                        onClick={() => toggleCadPart(p.name)}
                       >
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
                         <span>{hid ? (en ? "HIDE" : "AN") : en ? "SHOW" : "HIEN"}</span>
