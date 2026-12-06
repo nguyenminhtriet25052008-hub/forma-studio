@@ -1333,13 +1333,11 @@ pub fn audit_cad_overlaps_posed(
     let mut violations = Vec::new();
     let mut total_pairs_checked = 0usize;
 
-    for i in 0..n {
-        let a = &cached[i];
+    for (i, a) in cached.iter().enumerate() {
         if !a.aabb.is_valid() || a.tris.is_empty() {
             continue;
         }
-        for j in (i + 1)..n {
-            let b = &cached[j];
+        for b in &cached[i + 1..] {
             if !b.aabb.is_valid() || b.tris.is_empty() {
                 continue;
             }

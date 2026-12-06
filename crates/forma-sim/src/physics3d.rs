@@ -328,6 +328,7 @@ impl Physics3dWorld {
     /// Returns:
     /// - `axial_resist`: map `prismatic_joint_id -> (force_n, opposes_dir_sign, is_barrier)`
     /// - `hinge_torque`: map `spring_hinge_id -> torque_nm`
+    #[expect(clippy::type_complexity, reason = "returns (axial_resist_map, hinge_torque_map)")]
     pub fn step(
         &mut self,
         dt_s: f64,
@@ -376,13 +377,11 @@ impl Physics3dWorld {
 
                     // Only compress plastically if moving downward & not blocked by unyielding ALF barrier
                     if plate_vel_mms < -0.05 {
-                        if !is_barrier || target_crush <= 2.2 {
-                            if target_crush > can.crush_mm {
-                                can.crush_mm = target_crush.min(max_crush);
-                                can.crush_ratio = (can.crush_mm / max_crush).clamp(0.0, 1.0);
-                                if can.crush_mm >= 5.0 && !is_barrier {
-                                    can.buckled = true;
-                                }
+                        if (!is_barrier || target_crush <= 2.2) && target_crush > can.crush_mm {
+                            can.crush_mm = target_crush.min(max_crush);
+                            can.crush_ratio = (can.crush_mm / max_crush).clamp(0.0, 1.0);
+                            if can.crush_mm >= 5.0 && !is_barrier {
+                                can.buckled = true;
                             }
                         }
                         // Opposes downward (-Z) motion

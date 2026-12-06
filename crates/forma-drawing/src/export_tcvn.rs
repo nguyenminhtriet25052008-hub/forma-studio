@@ -296,6 +296,7 @@ fn push_rect(lines: &mut Vec<SheetLine>, x: f64, y: f64, w: f64, h: f64, layer: 
     lines.push(SheetLine { x1: x, y1: y + h, x2: x, y2: y, layer });
 }
 
+#[expect(clippy::too_many_arguments, reason = "internal helper taking explicit CAD dimension coordinates")]
 fn push_dim_h(
     lines: &mut Vec<SheetLine>,
     texts: &mut Vec<SheetText>,
@@ -329,6 +330,7 @@ fn push_dim_h(
     });
 }
 
+#[expect(clippy::too_many_arguments, reason = "internal helper taking explicit CAD dimension coordinates")]
 fn push_dim_v(
     lines: &mut Vec<SheetLine>,
     texts: &mut Vec<SheetText>,
@@ -415,7 +417,7 @@ pub fn compose_sheet(all_parts: &[(String, PolyMesh)], cfg: &DrawingConfig) -> C
     // Calculate available drawing zone for Front + Left (horizontal) and Front + Top (vertical)
     let gap = 24.0;
     let pad = 18.0;
-    let draw_w = (inner_w - 2.0 * pad - gap - if bom_h > 0.0 && cfg.paper == PaperSize::A4 { 0.0 } else { 0.0 }).max(80.0);
+    let draw_w = (inner_w - 2.0 * pad - gap).max(80.0);
     let draw_h = (inner_h - 2.0 * pad - gap - tb_h * 0.55).max(80.0);
 
     let (scale_label, scale) = resolve_scale(&cfg.scale, fw.max(tw) + lw, fh + th, draw_w, draw_h);
@@ -822,7 +824,7 @@ pub fn compose_sheet(all_parts: &[(String, PolyMesh)], cfg: &DrawingConfig) -> C
     } else {
         cfg.designer.as_str()
     };
-    for r in 0..n_rows {
+    for (r, sig_label) in sig_labels.iter().enumerate().take(n_rows) {
         let ry = tb_y + (r as f64) * row_h;
         if r > 0 {
             lines.push(SheetLine { x1: tb_x, y1: ry, x2: r_x, y2: ry, layer: Layer::TitleBlock });
@@ -830,7 +832,7 @@ pub fn compose_sheet(all_parts: &[(String, PolyMesh)], cfg: &DrawingConfig) -> C
         texts.push(SheetText {
             x: tb_x + 2.0,
             y: ry + row_h * 0.72,
-            text: sig_labels[r].to_owned(),
+            text: (*sig_label).to_owned(),
             height_mm: 2.6,
             anchor: "start",
             bold: false,

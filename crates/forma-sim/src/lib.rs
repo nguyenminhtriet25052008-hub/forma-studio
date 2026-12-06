@@ -1097,7 +1097,7 @@ mod tests {
         assert_eq!(mcu.crush_count, 1, "Must complete 1 full crush cycle");
         assert_eq!(mcu.state, "IDLE", "Must return cleanly to IDLE");
         assert!(
-            max_crush_force >= 180.0 && max_crush_force <= 460.0,
+            (180.0..=460.0).contains(&max_crush_force),
             "Pre-dented crush force should be in [180, 460] N, got {max_crush_force}"
         );
         assert_eq!(

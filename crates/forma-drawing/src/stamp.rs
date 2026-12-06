@@ -192,9 +192,7 @@ pub fn write_glb_stamp(bytes: &[u8], stamp: &FormaStamp) -> Result<Vec<u8>, Stri
         out.extend_from_slice(&(bin_pad as u32).to_le_bytes());
         out.extend_from_slice(&CHUNK_BIN.to_le_bytes());
         out.extend_from_slice(bin);
-        for _ in bin.len()..bin_pad {
-            out.push(0);
-        }
+        out.resize(out.len() + (bin_pad - bin.len()), 0);
     }
     Ok(out)
 }
