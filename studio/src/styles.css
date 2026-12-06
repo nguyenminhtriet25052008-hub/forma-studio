@@ -553,3 +553,158 @@ html, body, #root {
   flex-direction: column;
   gap: 3px;
 }
+
+/* Game View Assemble Mode */
+input, textarea {
+  user-select: text;
+}
+
+.ue-pill.accent {
+  background: #1d4ed8;
+  border-color: #3b82f6;
+  color: #ffffff;
+  font-weight: 600;
+}
+.ue-pill.accent:hover {
+  background: #2563eb;
+}
+.ue-pill.success {
+  background: #15803d;
+  border-color: #22c55e;
+  color: #ffffff;
+  font-weight: 600;
+}
+.ue-pill.success:hover {
+  background: #16a34a;
+}
+
+.outliner-item.selected {
+  background: #1e3a8a;
+  border: 1px solid #60a5fa;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.outliner-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.outliner-act-btn {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  border-radius: 2px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.outliner-act-btn:hover {
+  background: #334155;
+  color: #ffffff;
+}
+.outliner-act-btn.danger:hover {
+  background: #991b1b;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.transform-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 1fr 1fr;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 5px;
+}
+
+.transform-label {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.num-input {
+  width: 100%;
+  background: #12161d;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  border-radius: 3px;
+  padding: 3px 4px;
+  font-size: 11px;
+  font-family: Consolas, monospace;
+}
+.num-input:focus {
+  outline: none;
+  border-color: #60a5fa;
+}
+
+.name-input {
+  width: 100%;
+  background: #12161d;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  border-radius: 3px;
+  padding: 4px 6px;
+  font-size: 11.5px;
+  margin-bottom: 7px;
+}
+.name-input:focus {
+  outline: none;
+  border-color: #60a5fa;
+}
+
+.assemble-drop-banner {
+  border: 1px dashed #3b82f6;
+  background: rgba(30, 58, 138, 0.2);
+  color: #93c5fd;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  margin-bottom: 8px;
+  text-align: center;
+}
+
+.assemble-viewport-hud {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 5;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid #3b82f6;
+  color: #dbeafe;
+  padding: 5px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.assemble-empty-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.assemble-empty-card {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px dashed #60a5fa;
+  border-radius: 8px;
+  padding: 18px 24px;
+  text-align: center;
+  max-width: 360px;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+.assemble-empty-card strong {
+  display: block;
+  color: #f8fafc;
+  font-size: 13px;
+  margin-bottom: 6px;
+}

@@ -36,5 +36,8 @@ pub use invariants::{LintFinding, LintOptions, LintReport, LintSeverity, MeshInv
 pub use mesh::{Face, LineageId, Material, PolyMesh};
 pub use scene::{Observation, Scene, SceneError};
 pub use selector::{EdgeSelector, FaceSelector};
-pub use spatial::{ClearanceReport, ContactKind, PartContact, SectionReport};
+pub use spatial::{
+    audit_cad_overlaps, audit_cad_overlaps_posed, CadInterferenceReport, CadOverlapViolation,
+    CadPoseTransform, ClearanceReport, ContactKind, OverlapKind, PartContact, SectionReport,
+};
 pub use units::Unit;

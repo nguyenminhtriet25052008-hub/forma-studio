@@ -1,8 +1,9 @@
 use base64::Engine as _;
-use forma_core::Scene;
+use forma_core::{audit_cad_overlaps_posed, CadInterferenceReport, CadPoseTransform, PolyMesh, Scene};
+use forma_drawing::read_glb_parts_and_stats;
 use forma_lang::{eval_script, Dialect};
 use forma_sim::builtin_mcu::{BuiltinMcu, CompactorFsmMcu, GearBenchMcu};
-use forma_sim::schema::{PinBusOut, SimProject};
+use forma_sim::schema::{JointSpec, PinBusOut, SimProject};
 use forma_sim::{SimEngine, SimInteraction, SimStepOutput};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -17,6 +18,98 @@ static NEXT_SIM_ID: AtomicU64 = AtomicU64::new(1);
 pub struct SimSession {
     pub engine: SimEngine,
     pub project_dir: PathBuf,
+    pub parts: Vec<(String, PolyMesh)>,
+    pub last_overlap_check_s: f64,
+    pub last_cad_interference: CadInterferenceReport,
+}
+
+#[derive(Serialize)]
+pub struct SimStepResponse {
+    #[serde(flatten)]
+    pub step: SimStepOutput,
+    pub cad_interference: CadInterferenceReport,
+}
+
+fn build_cad_poses(engine: &SimEngine) -> HashMap<String, CadPoseTransform> {
+    let mut poses = HashMap::new();
+    for j in &engine.project.mechanics.joints {
+        match j {
+            JointSpec::Revolute {
+                id,
+                node,
+                pivot_mm,
+                axis,
+                ..
+            }
+            | JointSpec::SpringHinge {
+                id,
+                node,
+                pivot_mm,
+                axis,
+                ..
+            } => {
+                let angle_rad = engine
+                    .mechanics
+                    .joints
+                    .get(id)
+                    .map(|r| r.pos)
+                    .unwrap_or(0.0);
+                poses.insert(
+                    node.clone(),
+                    CadPoseTransform {
+                        pivot: *pivot_mm,
+                        axis: *axis,
+                        angle_rad,
+                        translation: [0.0, 0.0, 0.0],
+                    },
+                );
+            }
+            JointSpec::Prismatic { id, node, axis, .. } => {
+                let disp = engine
+                    .mechanics
+                    .joints
+                    .get(id)
+                    .map(|r| r.pos)
+                    .unwrap_or(0.0);
+                poses.insert(
+                    node.clone(),
+                    CadPoseTransform {
+                        pivot: [0.0, 0.0, 0.0],
+                        axis: [0.0, 0.0, 1.0],
+                        angle_rad: 0.0,
+                        translation: [axis[0] * disp, axis[1] * disp, axis[2] * disp],
+                    },
+                );
+            }
+        }
+    }
+    poses
+}
+
+fn load_glb_or_forma_parts_and_b64(
+    path: &Path,
+    units_mm: bool,
+) -> Result<(Vec<(String, PolyMesh)>, String), String> {
+    if !path.exists() {
+        return Err(format!("Khong tim thay tep 3D: {}", path.display()));
+    }
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let bytes = if ext == "forma" {
+        let src = std::fs::read_to_string(path).map_err(|e| format!("Loi doc .forma: {e}"))?;
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, &src)?;
+        scene
+            .export_scene_glb_bytes(true)
+            .map_err(|e| format!("Loi xuat GLB tu .forma: {e}"))?
+    } else {
+        std::fs::read(path).map_err(|e| format!("Loi doc GLB: {e}"))?
+    };
+    let (parts, _) = read_glb_parts_and_stats(&bytes, units_mm)?;
+    Ok((parts, base64::engine::general_purpose::STANDARD.encode(&bytes)))
 }
 
 pub struct SimState {
@@ -47,7 +140,8 @@ pub struct SimLoadedProject {
     pub sketch_source: String,
     pub hex_text: Option<String>,
     pub wokwi_diagram_text: Option<String>,
-    pub initial_step: SimStepOutput,
+    pub initial_step: SimStepResponse,
+    pub cad_interference: CadInterferenceReport,
 }
 
 #[derive(Serialize)]
@@ -123,7 +217,8 @@ pub fn sim_load_project(path: String, sim_state: State<'_, SimState>) -> Result<
     let base_dir = proj_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
 
     let model_path = resolve_rel(&base_dir, &project.model.path);
-    let model_glb_base64 = load_glb_or_forma_b64(&model_path)?;
+    let units_mm = project.model.units.eq_ignore_ascii_case("mm");
+    let (parts, model_glb_base64) = load_glb_or_forma_parts_and_b64(&model_path, units_mm)?;
 
     let mut spawnable_meshes = HashMap::new();
     for sp in &project.spawnables {
@@ -164,7 +259,13 @@ pub fn sim_load_project(path: String, sim_state: State<'_, SimState>) -> Result<
         .and_then(|p| std::fs::read_to_string(resolve_rel(&base_dir, p)).ok());
 
     let mut engine = SimEngine::new(project.clone());
-    let initial_step = engine.step(0.002, &PinBusOut::default());
+    let initial_raw = engine.step(0.002, &PinBusOut::default());
+    let init_poses = build_cad_poses(&engine);
+    let cad_interference = audit_cad_overlaps_posed(&parts, &init_poses);
+    let initial_step = SimStepResponse {
+        step: initial_raw,
+        cad_interference: cad_interference.clone(),
+    };
 
     let session_id = format!("sim-{}", NEXT_SIM_ID.fetch_add(1, Ordering::Relaxed));
     let mut guard = sim_state
@@ -176,6 +277,9 @@ pub fn sim_load_project(path: String, sim_state: State<'_, SimState>) -> Result<
         SimSession {
             engine,
             project_dir: base_dir,
+            parts,
+            last_overlap_check_s: 0.0,
+            last_cad_interference: cad_interference.clone(),
         },
     );
 
@@ -189,6 +293,7 @@ pub fn sim_load_project(path: String, sim_state: State<'_, SimState>) -> Result<
         hex_text,
         wokwi_diagram_text,
         initial_step,
+        cad_interference,
     })
 }
 
@@ -249,7 +354,7 @@ pub fn sim_step(
     dt_s: f64,
     pin_out: PinBusOut,
     sim_state: State<'_, SimState>,
-) -> Result<SimStepOutput, String> {
+) -> Result<SimStepResponse, String> {
     let mut guard = sim_state
         .sessions
         .lock()
@@ -257,7 +362,16 @@ pub fn sim_step(
     let sess = guard
         .get_mut(&session_id)
         .ok_or_else(|| "Phien mo phong khong ton tai".to_owned())?;
-    Ok(sess.engine.step(dt_s, &pin_out))
+    let step = sess.engine.step(dt_s, &pin_out);
+    if (sess.engine.sim_time_s - sess.last_overlap_check_s).abs() >= 0.05 {
+        let poses = build_cad_poses(&sess.engine);
+        sess.last_cad_interference = audit_cad_overlaps_posed(&sess.parts, &poses);
+        sess.last_overlap_check_s = sess.engine.sim_time_s;
+    }
+    Ok(SimStepResponse {
+        step,
+        cad_interference: sess.last_cad_interference.clone(),
+    })
 }
 
 #[tauri::command]
@@ -265,7 +379,7 @@ pub fn sim_interact(
     session_id: String,
     action: SimInteraction,
     sim_state: State<'_, SimState>,
-) -> Result<SimStepOutput, String> {
+) -> Result<SimStepResponse, String> {
     let mut guard = sim_state
         .sessions
         .lock()
@@ -274,14 +388,21 @@ pub fn sim_interact(
         .get_mut(&session_id)
         .ok_or_else(|| "Phien mo phong khong ton tai".to_owned())?;
     sess.engine.apply_interaction(action);
-    Ok(sess.engine.step(0.002, &PinBusOut::default()))
+    let step = sess.engine.step(0.002, &PinBusOut::default());
+    let poses = build_cad_poses(&sess.engine);
+    sess.last_cad_interference = audit_cad_overlaps_posed(&sess.parts, &poses);
+    sess.last_overlap_check_s = sess.engine.sim_time_s;
+    Ok(SimStepResponse {
+        step,
+        cad_interference: sess.last_cad_interference.clone(),
+    })
 }
 
 #[tauri::command]
 pub fn sim_reset(
     session_id: String,
     sim_state: State<'_, SimState>,
-) -> Result<SimStepOutput, String> {
+) -> Result<SimStepResponse, String> {
     let mut guard = sim_state
         .sessions
         .lock()
@@ -290,7 +411,14 @@ pub fn sim_reset(
         .get_mut(&session_id)
         .ok_or_else(|| "Phien mo phong khong ton tai".to_owned())?;
     sess.engine.reset();
-    Ok(sess.engine.step(0.002, &PinBusOut::default()))
+    let step = sess.engine.step(0.002, &PinBusOut::default());
+    let poses = build_cad_poses(&sess.engine);
+    sess.last_cad_interference = audit_cad_overlaps_posed(&sess.parts, &poses);
+    sess.last_overlap_check_s = 0.0;
+    Ok(SimStepResponse {
+        step,
+        cad_interference: sess.last_cad_interference.clone(),
+    })
 }
 
 #[tauri::command]
@@ -363,9 +491,19 @@ pub fn run_headless_sim_test(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("Loi doc {proj_path}: {e}"))?;
     let project: SimProject = serde_json::from_str(&text)
         .map_err(|e| format!("Loi parse .forma-sim.json: {e}"))?;
+    let base_dir = Path::new(&proj_path)
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let model_path = resolve_rel(&base_dir, &project.model.path);
+    let units_mm = project.model.units.eq_ignore_ascii_case("mm");
+    let (cad_parts, _) = load_glb_or_forma_parts_and_b64(&model_path, units_mm)?;
 
     let mut engine = SimEngine::new(project.clone());
     let mut pin_in = engine.step(0.01, &PinBusOut::default()).pin_in;
+    let mut worst_overlap: CadInterferenceReport =
+        audit_cad_overlaps_posed(&cad_parts, &build_cad_poses(&engine));
+    let mut overlap_time_s: Option<f64> = if worst_overlap.passed { None } else { Some(0.0) };
 
     let mut peak_current_a = 0.0_f64;
     let mut peak_crush_n = 0.0_f64;
@@ -380,7 +518,20 @@ pub fn run_headless_sim_test(args: &[String]) -> Result<(), String> {
         let mut reversals = 0_u32;
         let mut last_dir = mcu.dir_forward;
         let mut gear_ratio_measured = 0.0_f64;
-        for _ in 0..800 {
+        let expected_ratio = project
+            .mechanics
+            .gear_pairs
+            .first()
+            .map(|gp| gp.direction * (gp.z_driver as f64) / (gp.z_driven.max(1) as f64))
+            .unwrap_or(-0.5);
+        let pair_joints = project
+            .mechanics
+            .gear_pairs
+            .first()
+            .map(|gp| (gp.driver_joint.clone(), gp.driven_joint.clone()))
+            .unwrap_or_else(|| ("j_pinion".to_owned(), "j_wheel".to_owned()));
+
+        for step_idx in 0..800 {
             let mcu_out = mcu.step(engine.sim_time_s, &pin_in);
             let out = engine.step(0.02, &mcu_out);
             pin_in = out.pin_in;
@@ -393,16 +544,30 @@ pub fn run_headless_sim_test(args: &[String]) -> Result<(), String> {
             min_plate_z = min_plate_z.min(out.telemetry.plate_z_mm);
             max_plate_z = max_plate_z.max(out.telemetry.plate_z_mm);
             if let (Some(&w1), Some(&w2)) = (
-                out.mechanics.joint_vel.get("j_pinion"),
-                out.mechanics.joint_vel.get("j_wheel"),
+                out.mechanics.joint_vel.get(&pair_joints.0),
+                out.mechanics.joint_vel.get(&pair_joints.1),
             ) {
-                if w1.abs() > 1.0 {
+                if w1.abs() > 0.05 {
                     gear_ratio_measured = w2 / w1;
                 }
             }
+            if step_idx % 10 == 0 && worst_overlap.passed {
+                let rep = audit_cad_overlaps_posed(&cad_parts, &build_cad_poses(&engine));
+                if !rep.passed {
+                    worst_overlap = rep;
+                    overlap_time_s = Some(engine.sim_time_s);
+                }
+            }
         }
-        final_state = format!("{} (reversals={}, ratio={:.3})", mcu.state_name(), reversals, gear_ratio_measured);
-        passed = reversals >= 1 && (gear_ratio_measured - (-0.5)).abs() < 0.01;
+        final_state = format!(
+            "{} (reversals={}, ratio={:.3})",
+            mcu.state_name(),
+            reversals,
+            gear_ratio_measured
+        );
+        passed = worst_overlap.passed
+            && reversals >= 1
+            && (gear_ratio_measured - expected_ratio).abs() < 0.01;
     } else {
         let mut mcu = CompactorFsmMcu::default();
         match scenario.as_str() {
@@ -473,6 +638,9 @@ pub fn run_headless_sim_test(args: &[String]) -> Result<(), String> {
         "max_plate_z_mm": (max_plate_z * 10.0).round() / 10.0,
         "dropped_cans": engine.physics.dropped_can_count,
         "ultrasonic_cm": pin_in.ultrasonic_cm,
+        "cad_overlap_passed": worst_overlap.passed,
+        "cad_overlap_time_s": overlap_time_s,
+        "cad_overlaps": worst_overlap.violations,
     });
     let pretty = serde_json::to_string_pretty(&report).unwrap_or_default();
     if !out_json.is_empty() {

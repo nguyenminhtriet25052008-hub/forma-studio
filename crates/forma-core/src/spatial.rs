@@ -936,3 +936,532 @@ pub fn place_on_mesh(mesh: &mut PolyMesh, base: &PolyMesh, gap: f64) {
         mesh.translate(Vec3::new(0.0, 0.0, (bb_base.max.z + gap) - bb_m.min.z));
     }
 }
+
+// ============================================================================
+// CAD Manufacturing Overlap & Layer-Stacking Hard-Gate Auditor
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlapKind {
+    /// Two CAD solids physically interpenetrate (share interior volume).
+    SolidInterference,
+    /// Two parts have coplanar surfaces facing the same direction with overlapping 2D area
+    /// (stacked layers / duplicate faces / Z-fighting — NOT valid flush mating contact).
+    CoplanarLayerStack,
+    /// One part shell is completely contained inside another part.
+    ContainedShell,
+}
+
+impl OverlapKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SolidInterference => "SOLID_INTERFERENCE",
+            Self::CoplanarLayerStack => "COPLANAR_LAYER_STACK",
+            Self::ContainedShell => "CONTAINED_SHELL",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CadOverlapViolation {
+    pub part_a: String,
+    pub part_b: String,
+    pub kind: OverlapKind,
+    pub witness_point: [f64; 3],
+    /// Penetration depth or equivalent overlap extent in model units (typically mm).
+    pub overlap_extent: f64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CadInterferenceReport {
+    pub passed: bool,
+    pub total_pairs_checked: usize,
+    pub violations: Vec<CadOverlapViolation>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CadPoseTransform {
+    pub pivot: [f64; 3],
+    pub axis: [f64; 3],
+    pub angle_rad: f64,
+    pub translation: [f64; 3],
+}
+
+fn apply_rodrigues_pose(p: Vec3, tf: &CadPoseTransform) -> Vec3 {
+    let piv = Vec3::new(tf.pivot[0], tf.pivot[1], tf.pivot[2]);
+    let tr = Vec3::new(tf.translation[0], tf.translation[1], tf.translation[2]);
+    if tf.angle_rad.abs() <= 1e-12 {
+        return p + tr;
+    }
+    let ax_raw = Vec3::new(tf.axis[0], tf.axis[1], tf.axis[2]);
+    let ax_len = ax_raw.len();
+    if ax_len <= 1e-12 {
+        return p + tr;
+    }
+    let k = ax_raw * (1.0 / ax_len);
+    let v = p - piv;
+    let (s, c) = tf.angle_rad.sin_cos();
+    let rot_v = v * c + k.cross(v) * s + k * (k.dot(v) * (1.0 - c));
+    piv + rot_v + tr
+}
+
+fn mesh_tris_posed(m: &PolyMesh, tf: Option<&CadPoseTransform>) -> (Vec<FastTri>, Aabb) {
+    let mut out = Vec::with_capacity(m.faces.len() * 2);
+    let mut aabb = Aabb::empty();
+    for fi in 0..m.faces.len() {
+        for [a, b, c] in m.triangulate_face(fi) {
+            let mut va = m.verts[a];
+            let mut vb = m.verts[b];
+            let mut vc = m.verts[c];
+            if let Some(t) = tf {
+                va = apply_rodrigues_pose(va, t);
+                vb = apply_rodrigues_pose(vb, t);
+                vc = apply_rodrigues_pose(vc, t);
+            }
+            aabb.include(va);
+            aabb.include(vb);
+            aabb.include(vc);
+            out.push(FastTri {
+                v: [va, vb, vc],
+                aabb: Aabb {
+                    min: va.min(vb).min(vc),
+                    max: va.max(vb).max(vc),
+                },
+            });
+        }
+    }
+    (out, aabb)
+}
+
+fn project_2d(p: Vec3, drop_axis: usize) -> [f64; 2] {
+    match drop_axis {
+        0 => [p.y, p.z],
+        1 => [p.x, p.z],
+        _ => [p.x, p.y],
+    }
+}
+
+fn cross_2d(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Exact 2D polygon intersection area of two triangles using Sutherland-Hodgman clipping.
+fn tri_tri_overlap_area_2d(t1: [[f64; 2]; 3], t2: [[f64; 2]; 3]) -> f64 {
+    let orient = |t: [[f64; 2]; 3]| -> [[f64; 2]; 3] {
+        if cross_2d(t[0], t[1], t[2]) < 0.0 {
+            [t[0], t[2], t[1]]
+        } else {
+            t
+        }
+    };
+    let subject = orient(t1);
+    let clipper = orient(t2);
+    let mut poly: SmallVec<[[f64; 2]; 8]> = SmallVec::from_slice(&subject);
+
+    for i in 0..3 {
+        if poly.is_empty() {
+            return 0.0;
+        }
+        let cp1 = clipper[i];
+        let cp2 = clipper[(i + 1) % 3];
+        let mut next: SmallVec<[[f64; 2]; 8]> = SmallVec::new();
+        let n = poly.len();
+        for j in 0..n {
+            let s = poly[j];
+            let e = poly[(j + 1) % n];
+            let s_in = cross_2d(cp1, cp2, s) >= -1e-12;
+            let e_in = cross_2d(cp1, cp2, e) >= -1e-12;
+            let intersect = |p1: [f64; 2], p2: [f64; 2]| -> [f64; 2] {
+                let d1 = cross_2d(cp1, cp2, p1);
+                let d2 = cross_2d(cp1, cp2, p2);
+                let denom = d1 - d2;
+                if denom.abs() < 1e-15 {
+                    p1
+                } else {
+                    let t = (d1 / denom).clamp(0.0, 1.0);
+                    [p1[0] + (p2[0] - p1[0]) * t, p1[1] + (p2[1] - p1[1]) * t]
+                }
+            };
+            match (s_in, e_in) {
+                (true, true) => next.push(e),
+                (true, false) => next.push(intersect(s, e)),
+                (false, true) => {
+                    next.push(intersect(s, e));
+                    next.push(e);
+                }
+                (false, false) => {}
+            }
+        }
+        poly = next;
+    }
+
+    if poly.len() < 3 {
+        return 0.0;
+    }
+    let mut area2 = 0.0;
+    for i in 0..poly.len() {
+        let p = poly[i];
+        let q = poly[(i + 1) % poly.len()];
+        area2 += p[0] * q[1] - q[0] * p[1];
+    }
+    0.5 * area2.abs()
+}
+
+/// Detect coplanar same-direction stacked faces between two meshes (Z-fighting / double layers).
+/// Flush mating faces (opposing outward normals `dot(n1, n2) < 0`) are explicitly ALLOWED.
+fn detect_coplanar_layer_stack(
+    tris_a: &[FastTri],
+    tris_b: &[FastTri],
+    bvh_b: &SpatialBvh,
+    bbb: &Aabb,
+    scale: f64,
+) -> Option<(Vec3, f64)> {
+    let plane_eps = (2e-4 * scale).clamp(1e-4, 0.02);
+    let min_area_thresh = (1e-4 * scale * scale).clamp(1e-3, 0.05);
+    let mut total_overlap_area = 0.0;
+    let mut witness: Option<Vec3> = None;
+    let mut cands: Vec<u32> = Vec::with_capacity(32);
+
+    let bbb_pad = Aabb {
+        min: bbb.min - Vec3::new(plane_eps, plane_eps, plane_eps),
+        max: bbb.max + Vec3::new(plane_eps, plane_eps, plane_eps),
+    };
+
+    for ta in tris_a {
+        if aabb_dist_sq(&ta.aabb, &bbb_pad) > 0.0 {
+            continue;
+        }
+        let na_raw = (ta.v[1] - ta.v[0]).cross(ta.v[2] - ta.v[0]);
+        let na_len = na_raw.len();
+        if na_len < 1e-12 {
+            continue;
+        }
+        let na = na_raw * (1.0 / na_len);
+        let q_bb = Aabb {
+            min: ta.aabb.min - Vec3::new(plane_eps, plane_eps, plane_eps),
+            max: ta.aabb.max + Vec3::new(plane_eps, plane_eps, plane_eps),
+        };
+        bvh_b.query_overlap(&q_bb, &mut cands);
+        if cands.is_empty() {
+            continue;
+        }
+
+        let ax = na.x.abs();
+        let ay = na.y.abs();
+        let az = na.z.abs();
+        let drop_axis = if ax >= ay && ax >= az {
+            0
+        } else if ay >= az {
+            1
+        } else {
+            2
+        };
+        let proj_scale = match drop_axis {
+            0 => ax,
+            1 => ay,
+            _ => az,
+        }
+        .max(1e-6);
+        let ta_2d = [
+            project_2d(ta.v[0], drop_axis),
+            project_2d(ta.v[1], drop_axis),
+            project_2d(ta.v[2], drop_axis),
+        ];
+
+        for &bi in &cands {
+            let tb = &tris_b[bi as usize];
+            let nb_raw = (tb.v[1] - tb.v[0]).cross(tb.v[2] - tb.v[0]);
+            let nb_len = nb_raw.len();
+            if nb_len < 1e-12 {
+                continue;
+            }
+            let nb = nb_raw * (1.0 / nb_len);
+            // Only flag SAME-DIRECTION coplanar faces (layer stacking), NOT opposing flush mates.
+            if na.dot(nb) < 0.96 {
+                continue;
+            }
+            let max_plane_dist = tb
+                .v
+                .iter()
+                .map(|&v| (v - ta.v[0]).dot(na).abs())
+                .fold(0.0_f64, f64::max);
+            if max_plane_dist > plane_eps {
+                continue;
+            }
+            let tb_2d = [
+                project_2d(tb.v[0], drop_axis),
+                project_2d(tb.v[1], drop_axis),
+                project_2d(tb.v[2], drop_axis),
+            ];
+            let area_2d = tri_tri_overlap_area_2d(ta_2d, tb_2d);
+            let area_3d = area_2d / proj_scale;
+            if area_3d > 1e-6 {
+                total_overlap_area += area_3d;
+                if witness.is_none() {
+                    let ca = (ta.v[0] + ta.v[1] + ta.v[2]) * (1.0 / 3.0);
+                    let cb = (tb.v[0] + tb.v[1] + tb.v[2]) * (1.0 / 3.0);
+                    witness = Some((ca + cb) * 0.5);
+                }
+            }
+        }
+    }
+
+    if total_overlap_area >= min_area_thresh {
+        witness.map(|w| (w, total_overlap_area.sqrt()))
+    } else {
+        None
+    }
+}
+
+fn find_deep_penetration_witness(
+    tris_a: &[FastTri],
+    tris_b: &[FastTri],
+    bvh_a: &SpatialBvh,
+    bvh_b: &SpatialBvh,
+    bba: &Aabb,
+    bbb: &Aabb,
+    scale: f64,
+) -> Option<(Vec3, OverlapKind)> {
+    let eps = (1e-4 * scale).clamp(1e-6, 0.01);
+    let nudge = (2e-4 * scale).clamp(2e-6, 0.02);
+    let min_clear_sq = (eps * 0.25) * (eps * 0.25);
+    let is_strictly_inside = |p: Vec3, dst: &[FastTri], dst_bvh: &SpatialBvh, dst_bb: &Aabb| -> bool {
+        if !dst_bb.overlaps(&Aabb { min: p, max: p }, 0.0) || !point_inside_tris(dst, p) {
+            return false;
+        }
+        !dst_bvh.point_within_dist_sq(dst, p, min_clear_sq)
+    };
+
+    let mut cands: Vec<u32> = Vec::with_capacity(32);
+    for ta in tris_a {
+        if aabb_dist_sq(&ta.aabb, bbb) > 0.0 {
+            continue;
+        }
+        bvh_b.query_overlap(&ta.aabb, &mut cands);
+        for &bi in &cands {
+            let tb = &tris_b[bi as usize];
+            if aabb_dist_sq(&ta.aabb, &tb.aabb) > 0.0 {
+                continue;
+            }
+            if let Some(q) = strict_piercing_witness(&ta.v, &tb.v, eps, nudge) {
+                if is_strictly_inside(q, tris_b, bvh_b, bbb) {
+                    return Some((q, OverlapKind::SolidInterference));
+                }
+            }
+            if let Some(q) = strict_piercing_witness(&tb.v, &ta.v, eps, nudge) {
+                if is_strictly_inside(q, tris_a, bvh_a, bba) {
+                    return Some((q, OverlapKind::SolidInterference));
+                }
+            }
+        }
+    }
+
+    let check_centroids =
+        |src: &[FastTri], dst: &[FastTri], dst_bvh: &SpatialBvh, dst_bb: &Aabb| -> Option<Vec3> {
+            for t in src {
+                if aabb_dist_sq(&t.aabb, dst_bb) > 0.0 {
+                    continue;
+                }
+                let c = (t.v[0] + t.v[1] + t.v[2]) * (1.0 / 3.0);
+                let n = (t.v[1] - t.v[0]).cross(t.v[2] - t.v[0]);
+                let nl = n.len();
+                if nl < 1e-14 {
+                    continue;
+                }
+                let p_in = c - n * (nudge / nl);
+                if is_strictly_inside(p_in, dst, dst_bvh, dst_bb) {
+                    return Some(p_in);
+                }
+            }
+            None
+        };
+    if let Some(w) = check_centroids(tris_a, tris_b, bvh_b, bbb)
+        .or_else(|| check_centroids(tris_b, tris_a, bvh_a, bba))
+    {
+        return Some((w, OverlapKind::ContainedShell));
+    }
+    None
+}
+
+/// Audit a CAD assembly for forbidden physical solid interference, coplanar same-side
+/// layer stacking, or contained/duplicate shells.
+///
+/// Valid flush mating contacts (opposing outward normals touching on a plane) PASS cleanly.
+pub fn audit_cad_overlaps(parts: &[(String, PolyMesh)]) -> CadInterferenceReport {
+    audit_cad_overlaps_posed(parts, &std::collections::HashMap::new())
+}
+
+/// Audit a CAD assembly with per-part rigid-body transforms (used by Sim Lab during motion).
+pub fn audit_cad_overlaps_posed(
+    parts: &[(String, PolyMesh)],
+    poses: &std::collections::HashMap<String, CadPoseTransform>,
+) -> CadInterferenceReport {
+    let n = parts.len();
+    if n < 2 {
+        return CadInterferenceReport {
+            passed: true,
+            total_pairs_checked: 0,
+            violations: Vec::new(),
+            summary: "CAD OVERLAP CHECK PASS (single part)".to_owned(),
+        };
+    }
+
+    struct CachedPart<'a> {
+        name: &'a str,
+        tris: Vec<FastTri>,
+        aabb: Aabb,
+        bvh: SpatialBvh,
+    }
+
+    let cached: Vec<CachedPart<'_>> = parts
+        .iter()
+        .map(|(name, mesh)| {
+            let (tris, aabb) = mesh_tris_posed(mesh, poses.get(name));
+            let bvh = SpatialBvh::build(&tris);
+            CachedPart {
+                name: name.as_str(),
+                tris,
+                aabb,
+                bvh,
+            }
+        })
+        .collect();
+
+    let mut violations = Vec::new();
+    let mut total_pairs_checked = 0usize;
+
+    for i in 0..n {
+        let a = &cached[i];
+        if !a.aabb.is_valid() || a.tris.is_empty() {
+            continue;
+        }
+        for j in (i + 1)..n {
+            let b = &cached[j];
+            if !b.aabb.is_valid() || b.tris.is_empty() {
+                continue;
+            }
+            total_pairs_checked += 1;
+
+            let mut union_bb = a.aabb;
+            union_bb.include(b.aabb.min);
+            union_bb.include(b.aabb.max);
+            let scale = union_bb.size().len().max(1e-6);
+            let pad = (2e-4 * scale).clamp(1e-4, 0.02);
+
+            if aabb_dist_sq(&a.aabb, &b.aabb) > pad * pad {
+                continue;
+            }
+
+            let ov_x = a.aabb.max.x.min(b.aabb.max.x) - a.aabb.min.x.max(b.aabb.min.x);
+            let ov_y = a.aabb.max.y.min(b.aabb.max.y) - a.aabb.min.y.max(b.aabb.min.y);
+            let ov_z = a.aabb.max.z.min(b.aabb.max.z) - a.aabb.min.z.max(b.aabb.min.z);
+            let flush_eps = (1e-4 * scale).clamp(1e-5, 0.02);
+
+            // 1. Volumetric solid interpenetration / contained shell check
+            if ov_x > flush_eps && ov_y > flush_eps && ov_z > flush_eps {
+                if let Some((w, kind)) = find_deep_penetration_witness(
+                    &a.tris, &b.tris, &a.bvh, &b.bvh, &a.aabb, &b.aabb, scale,
+                ) {
+                    let extent = ov_x.min(ov_y).min(ov_z).max(0.0);
+                    let msg = format!(
+                        "CRITICAL CAD {}: '{}' overlaps '{}' at ({:.2}, {:.2}, {:.2}) [overlap ~{:.2}]",
+                        kind.as_str(),
+                        a.name,
+                        b.name,
+                        w.x,
+                        w.y,
+                        w.z,
+                        extent
+                    );
+                    violations.push(CadOverlapViolation {
+                        part_a: a.name.to_owned(),
+                        part_b: b.name.to_owned(),
+                        kind,
+                        witness_point: w.to_array(),
+                        overlap_extent: extent,
+                        message: msg,
+                    });
+                    continue;
+                }
+            }
+
+            // 2. Coplanar same-side layer stacking check (catches duplicate walls / stacked sheets)
+            if let Some((w, extent)) =
+                detect_coplanar_layer_stack(&a.tris, &b.tris, &b.bvh, &b.aabb, scale)
+            {
+                let msg = format!(
+                    "CRITICAL CAD COPLANAR_LAYER_STACK: '{}' stacked on '{}' at ({:.2}, {:.2}, {:.2}) [span ~{:.2}]",
+                    a.name, b.name, w.x, w.y, w.z, extent
+                );
+                violations.push(CadOverlapViolation {
+                    part_a: a.name.to_owned(),
+                    part_b: b.name.to_owned(),
+                    kind: OverlapKind::CoplanarLayerStack,
+                    witness_point: w.to_array(),
+                    overlap_extent: extent,
+                    message: msg,
+                });
+            }
+        }
+    }
+
+    let passed = violations.is_empty();
+    let summary = if passed {
+        format!("CAD OVERLAP CHECK PASS ({total_pairs_checked} pairs verified, 0 overlaps)")
+    } else {
+        format!(
+            "CRITICAL CAD OVERLAP BLOCKED: {} violation(s) across {total_pairs_checked} pairs — {}",
+            violations.len(),
+            violations[0].message
+        )
+    };
+
+    CadInterferenceReport {
+        passed,
+        total_pairs_checked,
+        violations,
+        summary,
+    }
+}
+
+#[cfg(test)]
+mod cad_overlap_tests {
+    use super::*;
+    use crate::primitives::make_box;
+
+    #[test]
+    fn cad_overlap_allows_flush_mating_and_blocks_interference_and_coplanar_stack() {
+        let base = make_box(20.0, 20.0, 10.0, 1); // centered at origin: Z in [-5, +5]
+
+        // 1. Flush mating on top (Z in [+5, +15]): opposing normals -> MUST PASS
+        let mut top_mate = make_box(10.0, 10.0, 10.0, 2);
+        top_mate.translate(Vec3::new(0.0, 0.0, 10.0));
+        let rep_mate = audit_cad_overlaps(&[
+            ("base".to_owned(), base.clone()),
+            ("top_mate".to_owned(), top_mate),
+        ]);
+        assert!(rep_mate.passed, "Flush mating must pass: {:?}", rep_mate.violations);
+
+        // 2. Solid interpenetration (Z in [+3, +13]): overlaps 2 mm -> MUST FAIL
+        let mut penetrating = make_box(10.0, 10.0, 10.0, 3);
+        penetrating.translate(Vec3::new(0.0, 0.0, 8.0));
+        let rep_pen = audit_cad_overlaps(&[
+            ("base".to_owned(), base.clone()),
+            ("penetrating".to_owned(), penetrating),
+        ]);
+        assert!(!rep_pen.passed, "Solid penetration must be blocked");
+        assert_eq!(rep_pen.violations[0].kind, OverlapKind::SolidInterference);
+
+        // 3. Coplanar same-direction stacked shell (duplicate top plate sharing Z=+5 outward face)
+        let mut stacked = make_box(12.0, 12.0, 2.0, 4);
+        stacked.translate(Vec3::new(0.0, 0.0, 4.0)); // Z in [3, 5] inside & coplanar with Z=5
+        let rep_stack = audit_cad_overlaps(&[
+            ("base".to_owned(), base),
+            ("stacked".to_owned(), stacked),
+        ]);
+        assert!(!rep_stack.passed, "Stacked layer must be blocked");
+    }
+}

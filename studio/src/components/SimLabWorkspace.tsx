@@ -9,6 +9,7 @@ import {
   UltrasonicRaySample,
 } from "./SimLabViewport3D";
 import { SimOscilloscope, TelemetryPoint } from "./SimOscilloscope";
+import type { CadInterferenceReport } from "../types";
 import type { McuPeripheralConfig, McuStepResult, PinBusIn, PinBusOut } from "../sim/mcuAdapter";
 import { parseWokwiDiagram, WokwiPinSummary } from "../sim/wokwiImporter";
 
@@ -54,6 +55,7 @@ interface SimStepOutput {
     >;
   };
   telemetry: TelemetryPoint;
+  cad_interference?: CadInterferenceReport;
 }
 
 interface SimLoadedProject {
@@ -66,6 +68,7 @@ interface SimLoadedProject {
   hex_text: string | null;
   wokwi_diagram_text: string | null;
   initial_step: SimStepOutput;
+  cad_interference: CadInterferenceReport;
 }
 
 interface CompileResult {
@@ -99,6 +102,7 @@ export const SimLabWorkspace: React.FC<Props> = ({ en, initialProjectPath, onNot
   const [doorOpen, setDoorOpen] = useState(false);
   const [screwEff, setScrewEff] = useState(0.45);
   const [samples, setSamples] = useState<TelemetryPoint[]>([]);
+  const [cadOverlap, setCadOverlap] = useState<CadInterferenceReport | null>(null);
 
   // Right inspector tabs: code | serial | pins
   const [rightTab, setRightTab] = useState<"code" | "serial" | "pins">("serial");
@@ -207,6 +211,14 @@ export const SimLabWorkspace: React.FC<Props> = ({ en, initialProjectPath, onNot
         setCompileLog("");
         setDoorOpen(false);
         setSamples([res.initial_step.telemetry]);
+        setCadOverlap(res.cad_interference ?? res.initial_step.cad_interference ?? null);
+        if (res.cad_interference && !res.cad_interference.passed) {
+          onNotify(
+            en
+              ? `CRITICAL CAD OVERLAP: ${res.cad_interference.violations.length} violation(s) at rest — Sim blocked!`
+              : `LOI NANG CAD: Phat hien ${res.cad_interference.violations.length} loi chong chat layer o tu the tinh — Cam chay mo phong!`
+          );
+        }
 
         const firstLs = res.project?.mechanics?.leadscrews?.[0];
         if (firstLs?.efficiency_override) setScrewEff(firstLs.efficiency_override);
@@ -321,6 +333,18 @@ export const SimLabWorkspace: React.FC<Props> = ({ en, initialProjectPath, onNot
         });
         lastPinInRef.current = nextOut.pin_in;
         setStepOut(nextOut);
+        if (nextOut.cad_interference) {
+          setCadOverlap(nextOut.cad_interference);
+          if (!nextOut.cad_interference.passed) {
+            setRunning(false);
+            const first = nextOut.cad_interference.violations[0];
+            onNotify(
+              en
+                ? `CRITICAL CAD COLLISION E-STOP: ${first?.part_a} overlaps ${first?.part_b}!`
+                : `DUNG KHAN CAP DO CHONG CHAT CAD: ${first?.part_a} dam xuyen ${first?.part_b}!`
+            );
+          }
+        }
         setSamples((prev) => {
           const next = [...prev, nextOut.telemetry];
           return next.length > 360 ? next.slice(next.length - 360) : next;
@@ -377,6 +401,7 @@ export const SimLabWorkspace: React.FC<Props> = ({ en, initialProjectPath, onNot
     const resetOut = await invoke<SimStepOutput>("sim_reset", { sessionId: loaded.session_id });
     lastPinInRef.current = resetOut.pin_in;
     setStepOut(resetOut);
+    setCadOverlap(resetOut.cad_interference ?? null);
     setSamples([resetOut.telemetry]);
     setSerialLog("");
     setDoorOpen(false);
@@ -427,7 +452,14 @@ export const SimLabWorkspace: React.FC<Props> = ({ en, initialProjectPath, onNot
 
         <button
           className={`btn btn-sm ${running ? "active-cad" : "primary"}`}
-          disabled={!loaded || !mcuReady}
+          disabled={!loaded || !mcuReady || (cadOverlap !== null && !cadOverlap.passed)}
+          title={
+            cadOverlap !== null && !cadOverlap.passed
+              ? en
+                ? "BLOCKED: Fix CAD overlap/collision or Reset before running"
+                : "BI KHOA: Phat hien chong chat / va cham CAD — sua model hoac Reset"
+              : undefined
+          }
           onClick={() => setRunning((r) => !r)}
         >
           {running ? (en ? "⏸ Pause" : "⏸ Tam dung") : en ? "▶ Run Sim" : "▶ Chay Mo Phong"}
@@ -478,6 +510,33 @@ export const SimLabWorkspace: React.FC<Props> = ({ en, initialProjectPath, onNot
       </div>
 
       {/* Main 3-column Sim Lab body */}
+      {cadOverlap && !cadOverlap.passed && (
+        <div
+          style={{
+            background: "#450a0a",
+            borderBottom: "2px solid #ef4444",
+            color: "#fecaca",
+            padding: "8px 14px",
+            fontSize: 12,
+            display: "flex",
+            flexDirection: "column",
+            gap: 3,
+          }}
+        >
+          <div style={{ fontWeight: 800, color: "#fca5a5" }}>
+            {en
+              ? `CRITICAL CAD INTERFERENCE / LAYER OVERLAP (E-STOP): ${cadOverlap.violations.length} violation(s) at t = ${(stepOut?.sim_time_s ?? 0).toFixed(2)}s`
+              : `LOI NANG CHONG CHAT LAYER / VA CHAM KHOI CAD (DUNG KHAN CAP): ${cadOverlap.violations.length} vi pham tai t = ${(stepOut?.sim_time_s ?? 0).toFixed(2)}s`}
+          </div>
+          {cadOverlap.violations.slice(0, 5).map((v, i) => (
+            <div key={i} style={{ fontFamily: "monospace", fontSize: 11, color: "#fee2e2" }}>
+              • [{v.kind.toUpperCase()}] <b>{v.part_a}</b> ↔ <b>{v.part_b}</b> @ (
+              {v.witness_point[0].toFixed(2)}, {v.witness_point[1].toFixed(2)}, {v.witness_point[2].toFixed(2)} mm) —
+              overlap ≈ {v.overlap_extent.toFixed(2)} mm
+            </div>
+          ))}
+        </div>
+      )}
       {!loaded ? (
         <div
           style={{

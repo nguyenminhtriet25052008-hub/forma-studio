@@ -416,6 +416,29 @@ fn main() {
 
     match eval_script(&mut scene, dialect, &src) {
         Ok(obs) => {
+            let is_cad_track = src
+                .lines()
+                .take(40)
+                .any(|l| l.to_ascii_lowercase().contains("@forma:track=cad"));
+            let cad_overlap_report = if strict && is_cad_track && scene.part_names().len() >= 2 {
+                let named_parts: Vec<(String, forma_core::PolyMesh)> = scene
+                    .part_names()
+                    .into_iter()
+                    .filter_map(|name| {
+                        scene
+                            .get_part(&name)
+                            .ok()
+                            .map(|m| (name, (**m).clone()))
+                    })
+                    .collect();
+                Some(forma_core::audit_cad_overlaps(&named_parts))
+            } else {
+                None
+            };
+            let cad_overlap_blocked = cad_overlap_report
+                .as_ref()
+                .is_some_and(|rep| !rep.passed);
+
             let total_objs = scene.part_names().len() + scene.total_instance_count();
             let wrote_any = out_path.is_some() || render_path.is_some() || draw_path.is_some();
             if !export_scene && wrote_any && total_objs > 1 {
@@ -424,15 +447,17 @@ fn main() {
                     "NOTE: scene has {total_objs} objects, but exported/rendered only the last part ('{last}') because --scene was not set. Pass --scene to export/render all {total_objs} objects together."
                 );
             }
-            if let Some(ref out) = out_path {
-                if export_scene {
-                    if let Err(e) = scene.export_scene_path(out) {
-                        eprintln!("ERR: scene export failed: {e}");
+            if !cad_overlap_blocked {
+                if let Some(ref out) = out_path {
+                    if export_scene {
+                        if let Err(e) = scene.export_scene_path(out) {
+                            eprintln!("ERR: scene export failed: {e}");
+                            process::exit(1);
+                        }
+                    } else if let Err(e) = scene.export(out, None) {
+                        eprintln!("ERR: export failed: {e}");
                         process::exit(1);
                     }
-                } else if let Err(e) = scene.export(out, None) {
-                    eprintln!("ERR: export failed: {e}");
-                    process::exit(1);
                 }
             }
             if let Some(ref png) = render_path {
@@ -446,15 +471,38 @@ fn main() {
                     process::exit(1);
                 }
             }
-            if let Some(ref svg) = draw_path {
-                let res = if export_scene {
-                    scene.export_blueprint_svg_scene(svg)
-                } else {
-                    scene.export_blueprint_svg(svg, None)
-                };
-                if let Err(e) = res {
-                    eprintln!("ERR: draw failed: {e}");
-                    process::exit(1);
+            if !cad_overlap_blocked {
+                if let Some(ref svg) = draw_path {
+                    let res = if export_scene {
+                        scene.export_blueprint_svg_scene(svg)
+                    } else {
+                        scene.export_blueprint_svg(svg, None)
+                    };
+                    if let Err(e) = res {
+                        eprintln!("ERR: draw failed: {e}");
+                        process::exit(1);
+                    }
+                }
+            }
+            if let Some(ref rep) = cad_overlap_report {
+                if !rep.passed {
+                    if as_json {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "ok": false,
+                                "error": rep.summary,
+                                "cad_interference": rep,
+                            })
+                        );
+                    } else {
+                        eprintln!("ERR: {}", rep.summary);
+                        for v in &rep.violations {
+                            eprintln!("  - {}", v.message);
+                        }
+                        eprintln!("EXPORT BLOCKED: CAD track forbids overlapping layers or interpenetrating solids.");
+                    }
+                    process::exit(3);
                 }
             }
             let lint_report = if critique {

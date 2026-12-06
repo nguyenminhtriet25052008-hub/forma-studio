@@ -125,6 +125,11 @@ export default function App() {
   const [hdris, setHdris] = useState<HdriEntry[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [drawingBusy, setDrawingBusy] = useState(false);
+  const assembleDropRef = useRef<((paths: string[]) => void) | null>(null);
+  const nextAsmTabSeqRef = useRef<number>(1);
+  const registerAssembleDropHandler = useCallback((fn: ((paths: string[]) => void) | null) => {
+    assembleDropRef.current = fn;
+  }, []);
 
   // CAD viewport UI state
   const [cadStyle, setCadStyle] = useState<CadDisplayStyle>("shaded_edges");
@@ -243,20 +248,30 @@ export default function App() {
           stats: res.stats,
           glbBase64: res.glb_base64,
           cadSubView: "model",
+          gameSubView: "inspect",
           drawingConfig: initCfg,
           drawingOutput: null,
+          cadInterference: res.cad_interference,
         };
         setTabs((prev) => [...prev, newTab]);
         setActiveId(newTab.id);
-        notify(
-          curLang === "en"
-            ? `Opened ${res.file_name} -> ${res.track === "cad" ? "CAD Mode (AutoCAD/TCVN)" : "Game Mode (UE5)"}${
-                res.stamp_detected ? " [forma_stamp detected]" : " [auto-detected]"
-              }`
-            : `Da mo ${res.file_name} -> ${res.track === "cad" ? "Che do CAD (AutoCAD/TCVN)" : "Che do Game (UE5)"}${
-                res.stamp_detected ? " [Phat hien dau an forma_stamp]" : " [Tu dong nhan dien]"
-              }`
-        );
+        if (res.track === "cad" && res.cad_interference && !res.cad_interference.passed) {
+          notify(
+            curLang === "en"
+              ? `CRITICAL CAD ERROR: ${res.cad_interference.violations.length} layer/solid overlap(s) detected — Manufacturing Export BLOCKED!`
+              : `LOI NANG CAD: Phat hien ${res.cad_interference.violations.length} loi chong chat layer/giao cat khoi — DA CAM XUAT CHE TAO!`
+          );
+        } else {
+          notify(
+            curLang === "en"
+              ? `Opened ${res.file_name} -> ${res.track === "cad" ? "CAD Mode (AutoCAD/TCVN)" : "Game Mode (UE5)"}${
+                  res.stamp_detected ? " [forma_stamp detected]" : " [auto-detected]"
+                }`
+              : `Da mo ${res.file_name} -> ${res.track === "cad" ? "Che do CAD (AutoCAD/TCVN)" : "Che do Game (UE5)"}${
+                  res.stamp_detected ? " [Phat hien dau an forma_stamp]" : " [Tu dong nhan dien]"
+                }`
+          );
+        }
         return newTab;
       } catch (err) {
         notify(`${en ? "Open error" : "Loi mo tep"}: ${String(err)}`);
@@ -378,7 +393,17 @@ export default function App() {
 
     const unlistenPromise = listen<{ paths?: string[] }>("tauri://drag-drop", (ev) => {
       const paths = ev.payload?.paths || [];
-      paths.forEach((p) => openPath(p));
+      if (paths.length === 0) return;
+      const simPaths = paths.filter((p) => p.toLowerCase().endsWith(".forma-sim.json"));
+      const otherPaths = paths.filter((p) => !p.toLowerCase().endsWith(".forma-sim.json"));
+      simPaths.forEach((p) => openPath(p));
+      if (otherPaths.length > 0) {
+        if (assembleDropRef.current) {
+          assembleDropRef.current(otherPaths);
+        } else {
+          otherPaths.forEach((p) => openPath(p));
+        }
+      }
     });
     return () => {
       cancelled = true;
@@ -417,6 +442,81 @@ export default function App() {
     if (!selected) return;
     const list = Array.isArray(selected) ? selected : [selected];
     for (const p of list) await openPath(p);
+  };
+
+  const handleNewGameAssembly = () => {
+    const seq = nextAsmTabSeqRef.current++;
+    const tabId = `game_asm_${seq}`;
+    const curLang: UiLang = localStorage.getItem("forma_studio_lang") === "vi" ? "vi" : "en";
+    const fileName = `Game_Assembly_${seq}.glb`;
+    const newTab: TabDoc = {
+      id: tabId,
+      fileName,
+      filePath: "",
+      ext: "glb",
+      mode: "game",
+      stampDetected: true,
+      stamp: {
+        schema: 1,
+        track: "game",
+        units: "m",
+        title: `GAME ASSEMBLY ${seq}`,
+        drawing_no: `GM-ASM-${String(seq).padStart(2, "0")}`,
+        material: "PBR Assembly",
+        scale: "1:1",
+        mass_kg: null,
+        default_mood: "studio",
+        bom: [],
+      },
+      stats: {
+        stamp: null,
+        total_triangles: 0,
+        total_vertices: 0,
+        mesh_count: 0,
+        material_names: [],
+        extensions_used: [],
+        bbox_min: [0, 0, 0],
+        bbox_max: [0, 0, 0],
+        parts: [],
+      },
+      glbBase64: "",
+      cadSubView: "model",
+      gameSubView: "assemble",
+      drawingConfig: {
+        paper: "A3",
+        scale: "auto",
+        show_hidden: true,
+        show_iso: true,
+        section_enabled: false,
+        section_axis: "y",
+        section_ratio: 0.5,
+        show_bom: false,
+        part_filter: null,
+        sheet_label: "1/1",
+        title: `GAME ASSEMBLY ${seq}`,
+        drawing_no: `GM-ASM-${String(seq).padStart(2, "0")}`,
+        material: "PBR Assembly",
+        mass_text: "-",
+        designer: curLang === "en" ? "Designer" : "Thiet ke",
+        bom: [],
+        user_dims: [],
+        datums: [],
+        gdts: [],
+        features: [],
+        balloons: [],
+        spec_tables: [],
+        lang: curLang,
+      },
+      drawingOutput: null,
+      cadInterference: { passed: true, total_pairs_checked: 0, violations: [], summary: "Game Mode" },
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveId(tabId);
+    notify(
+      en
+        ? "Created Game Assembly stage — drag & drop models to combine"
+        : "Da tao san khau Ghep Model Game — keo-tha cac model vao de ghep"
+    );
   };
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
@@ -651,6 +751,14 @@ export default function App() {
 
   const handleSaveStamp = async () => {
     if (!activeTab) return;
+    if (!activeTab.glbBase64) {
+      notify(
+        en
+          ? "Use 'Export Merged .glb' in Assemble toolbar (auto-embeds Game forma_stamp)"
+          : "Dung nut 'Xuat .glb Gop' tren thanh Assemble (tu dong khac dau an Game)"
+      );
+      return;
+    }
     const base = activeTab.fileName.replace(/\.[^.]+$/, "");
     const savePath = await save({
       defaultPath: `${base}_stamped.glb`,
@@ -680,6 +788,14 @@ export default function App() {
 
   const setMode = (m: TrackMode) => {
     if (!activeTab) return;
+    if (m === "cad" && !activeTab.glbBase64) {
+      notify(
+        en
+          ? "Export the assembled .glb first to inspect in CAD mode"
+          : "Hay xuat file .glb gop truoc khi mo o che do CAD"
+      );
+      return;
+    }
     updateActiveTab((t) => ({ ...t, mode: m }));
   };
 
@@ -735,6 +851,13 @@ export default function App() {
           </div>
           <button className="btn btn-sm primary" onClick={handleOpenDialog}>
             {en ? "+ Open Model (.glb / .forma)" : "+ Mo Model (.glb / .forma)"}
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={handleNewGameAssembly}
+            title={en ? "Create an empty Game View Assembly stage for drag & drop" : "Tao san khau Ghep Model Game keo-tha"}
+          >
+            {en ? "+ Game Assembly" : "+ Ghep Game"}
           </button>
           {activeTab && (
             <>
@@ -825,9 +948,12 @@ export default function App() {
                 </span>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button className="btn primary" onClick={handleOpenDialog}>
                 {en ? "Browse 3D Model / .forma File..." : "Chon Model 3D / .forma tren may..."}
+              </button>
+              <button className="btn" onClick={handleNewGameAssembly} style={{ borderColor: "#3b82f6", color: "#93c5fd" }}>
+                {en ? "+ New Game Assembly (Drag & Drop)" : "+ Tao Canh Ghep Model Game"}
               </button>
               <button className="btn" onClick={() => setActiveId("simlab")}>
                 {en ? "Open Mechatronics Sim Lab ->" : "Mo Phong Mo Phong Sim Lab ->"}
@@ -1125,36 +1251,126 @@ export default function App() {
 
             <div className="ribbon-group">
               <div className="ribbon-btns">
-                <button className="btn btn-sm primary" onClick={() => handleExportDrawing("svg")}>
-                  {en ? "Export SVG" : "Xuat SVG"}
-                </button>
-                <button className="btn btn-sm" onClick={() => handleExportDrawing("pdf")}>
-                  {en ? "Export PDF" : "Xuat PDF"}
-                </button>
-                <button className="btn btn-sm" onClick={() => handleExportDrawing("dxf")}>
-                  {en ? "Export DXF" : "Xuat DXF"}
-                </button>
-                <button
-                  className="btn btn-sm"
-                  onClick={() => handleBatchExport("svg")}
-                  title={en ? "Batch export Assembly + all isolated part sheets (SVG)" : "Xuat tron bo to lap + toan bo to chi tiet rieng (SVG)"}
-                >
-                  {en ? "Batch SVG" : "Tron bo SVG"}
-                </button>
-                <button
-                  className="btn btn-sm"
-                  onClick={() => handleBatchExport("pdf")}
-                  title={en ? "Batch export Assembly + all isolated part sheets (PDF)" : "Xuat tron bo to lap + toan bo to chi tiet rieng (PDF)"}
-                >
-                  {en ? "Batch PDF" : "Tron bo PDF"}
-                </button>
-                <button className="btn btn-sm" onClick={handleExportStep}>
-                  STEP
-                </button>
+                {(() => {
+                  const cadOverlapBlocked =
+                    activeTab.mode === "cad" &&
+                    activeTab.cadInterference &&
+                    !activeTab.cadInterference.passed;
+                  const blockTip = cadOverlapBlocked
+                    ? en
+                      ? "BLOCKED: Fix CAD layer overlap / solid interference before exporting for manufacturing"
+                      : "BI CAM: Phai sua het loi chong chat layer / giao cat khoi truoc khi xuat gui xuong"
+                    : undefined;
+                  return (
+                    <>
+                      <button
+                        className="btn btn-sm primary"
+                        disabled={cadOverlapBlocked}
+                        title={blockTip}
+                        onClick={() => handleExportDrawing("svg")}
+                      >
+                        {en ? "Export SVG" : "Xuat SVG"}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={cadOverlapBlocked}
+                        title={blockTip}
+                        onClick={() => handleExportDrawing("pdf")}
+                      >
+                        {en ? "Export PDF" : "Xuat PDF"}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={cadOverlapBlocked}
+                        title={blockTip}
+                        onClick={() => handleExportDrawing("dxf")}
+                      >
+                        {en ? "Export DXF" : "Xuat DXF"}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={cadOverlapBlocked}
+                        onClick={() => handleBatchExport("svg")}
+                        title={
+                          blockTip ||
+                          (en
+                            ? "Batch export Assembly + all isolated part sheets (SVG)"
+                            : "Xuat tron bo to lap + toan bo to chi tiet rieng (SVG)")
+                        }
+                      >
+                        {en ? "Batch SVG" : "Tron bo SVG"}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={cadOverlapBlocked}
+                        onClick={() => handleBatchExport("pdf")}
+                        title={
+                          blockTip ||
+                          (en
+                            ? "Batch export Assembly + all isolated part sheets (PDF)"
+                            : "Xuat tron bo to lap + toan bo to chi tiet rieng (PDF)")
+                        }
+                      >
+                        {en ? "Batch PDF" : "Tron bo PDF"}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={cadOverlapBlocked}
+                        title={blockTip}
+                        onClick={handleExportStep}
+                      >
+                        STEP
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
-              <div className="ribbon-label">{en ? "Manufacturing Export" : "Xuat ho so che tao"}</div>
+              <div
+                className="ribbon-label"
+                style={
+                  activeTab.mode === "cad" && activeTab.cadInterference && !activeTab.cadInterference.passed
+                    ? { color: "#f87171", fontWeight: 700 }
+                    : undefined
+                }
+              >
+                {activeTab.mode === "cad" && activeTab.cadInterference && !activeTab.cadInterference.passed
+                  ? en
+                    ? "EXPORT LOCKED (OVERLAP!)"
+                    : "KHOA XUAT (CHONG LAYER!)"
+                  : en
+                    ? "Manufacturing Export"
+                    : "Xuat ho so che tao"}
+              </div>
             </div>
           </div>
+
+          {activeTab.mode === "cad" && activeTab.cadInterference && !activeTab.cadInterference.passed && (
+            <div
+              style={{
+                background: "#450a0a",
+                borderBottom: "2px solid #ef4444",
+                color: "#fecaca",
+                padding: "8px 14px",
+                fontSize: 12,
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <div style={{ fontWeight: 800, color: "#fca5a5", letterSpacing: 0.3 }}>
+                {en
+                  ? `CRITICAL CAD MANUFACTURING ERROR: ${activeTab.cadInterference.violations.length} LAYER OVERLAP / SOLID INTERFERENCE VIOLATION(S) — ALL CAD EXPORTS BLOCKED`
+                  : `LOI NANG CHE TAO CAD: PHAT HIEN ${activeTab.cadInterference.violations.length} LOI CHONG CHAT LAYER / GIAO CAT KHOI — CAM XUAT RA XUONG`}
+              </div>
+              {activeTab.cadInterference.violations.slice(0, 6).map((v, idx) => (
+                <div key={idx} style={{ fontFamily: "monospace", fontSize: 11, color: "#fee2e2" }}>
+                  • [{v.kind.toUpperCase()}] <b>{v.part_a}</b> ↔ <b>{v.part_b}</b> @ (
+                  {v.witness_point[0].toFixed(2)}, {v.witness_point[1].toFixed(2)}, {v.witness_point[2].toFixed(2)} mm) —
+                  overlap ≈ {v.overlap_extent.toFixed(2)} mm
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="workspace">
             <div className="viewport-area">
@@ -1547,14 +1763,19 @@ export default function App() {
         </>
       )}
 
-      {/* MODE 2: UNREAL ENGINE 5 GAME MODEL INSPECTOR */}
+      {/* MODE 2: UNREAL ENGINE 5 GAME MODEL INSPECTOR & ASSEMBLE COMPOSER */}
       {activeTab && activeTab.mode === "game" && (
         <div className="workspace">
           <GameViewportUE5
+            key={activeTab.id}
             glbBase64={activeTab.glbBase64}
             stats={activeTab.stats}
             hdris={hdris}
             lang={lang}
+            subView={activeTab.gameSubView}
+            defaultTitle={activeTab.fileName}
+            onChangeSubView={(v) => updateActiveTab((t) => ({ ...t, gameSubView: v }))}
+            onRegisterDropHandler={registerAssembleDropHandler}
             onNotify={notify}
           />
         </div>

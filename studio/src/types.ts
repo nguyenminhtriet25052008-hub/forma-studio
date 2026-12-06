@@ -109,6 +109,32 @@ export interface GlbAssetStats {
   parts: PartSummary[];
 }
 
+export interface LoadedAssetResponse {
+  file_name: string;
+  file_path: string;
+  ext: string;
+  stats: GlbAssetStats;
+  glb_base64: string;
+}
+
+export type OverlapKind = "solid_interference" | "coplanar_layer_stack" | "contained_shell";
+
+export interface CadOverlapViolation {
+  part_a: string;
+  part_b: string;
+  kind: OverlapKind;
+  witness_point: [number, number, number];
+  overlap_extent: number;
+  message: string;
+}
+
+export interface CadInterferenceReport {
+  passed: boolean;
+  total_pairs_checked: number;
+  violations: CadOverlapViolation[];
+  summary: string;
+}
+
 export interface OpenModelResponse {
   tab_id: string;
   file_name: string;
@@ -119,6 +145,7 @@ export interface OpenModelResponse {
   stamp: FormaStamp;
   stats: GlbAssetStats;
   glb_base64: string;
+  cad_interference: CadInterferenceReport;
 }
 
 export interface UserDimension {
@@ -191,6 +218,8 @@ export interface TabDoc {
   stats: GlbAssetStats;
   glbBase64: string;
   cadSubView: "model" | "layout";
+  gameSubView: "inspect" | "assemble";
   drawingConfig: DrawingConfig;
   drawingOutput: DrawingOutput | null;
+  cadInterference: CadInterferenceReport;
 }

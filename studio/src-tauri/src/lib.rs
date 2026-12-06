@@ -1,7 +1,7 @@
 mod sim_commands;
 
 use base64::Engine as _;
-use forma_core::{PolyMesh, Scene, Unit};
+use forma_core::{audit_cad_overlaps, CadInterferenceReport, PolyMesh, Scene, Unit};
 use forma_drawing::{
     BomItem, DrawingConfig, DrawingLang, DrawingOutput, FormaStamp, GlbAssetStats, PaperSize,
     SectionAxis, TrackMode, compose_tcvn_drawing, export_tcvn_dxf, export_tcvn_pdf,
@@ -29,6 +29,26 @@ struct LoadedDoc {
     parts: Vec<(String, PolyMesh)>,
     glb_bytes: Vec<u8>,
     unit: Unit,
+    track: TrackMode,
+    cad_interference: CadInterferenceReport,
+}
+
+fn ensure_cad_overlap_free(doc: &LoadedDoc) -> Result<(), String> {
+    if doc.track == TrackMode::Cad && !doc.cad_interference.passed {
+        let details = doc
+            .cad_interference
+            .violations
+            .iter()
+            .take(5)
+            .map(|v| v.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        return Err(format!(
+            "CAM XUAT CAD DO CHONG CHAT LAYER / GIAO CAT KHOI ({} loi): {details}",
+            doc.cad_interference.violations.len()
+        ));
+    }
+    Ok(())
 }
 
 struct AppState {
@@ -48,6 +68,7 @@ struct OpenModelResponse {
     stamp: FormaStamp,
     stats: GlbAssetStats,
     glb_base64: String,
+    cad_interference: CadInterferenceReport,
 }
 
 #[derive(Serialize)]
@@ -116,6 +137,7 @@ struct LoadedModelBundle {
     stamp: FormaStamp,
     stats: GlbAssetStats,
     unit: Unit,
+    cad_interference: CadInterferenceReport,
 }
 
 fn load_model_from_disk(path: &str) -> Result<LoadedModelBundle, String> {
@@ -200,6 +222,17 @@ fn load_model_from_disk(path: &str) -> Result<LoadedModelBundle, String> {
         stamp.bom = default_bom_from_parts(&parts);
     }
 
+    let cad_interference = if stamp.track == TrackMode::Cad {
+        audit_cad_overlaps(&parts)
+    } else {
+        CadInterferenceReport {
+            passed: true,
+            total_pairs_checked: 0,
+            violations: Vec::new(),
+            summary: "Game Track: CAD overlap gate bypassed".to_owned(),
+        }
+    };
+
     Ok(LoadedModelBundle {
         file_name,
         ext,
@@ -209,6 +242,7 @@ fn load_model_from_disk(path: &str) -> Result<LoadedModelBundle, String> {
         stamp,
         stats,
         unit,
+        cad_interference,
     })
 }
 
@@ -228,6 +262,8 @@ fn open_model(path: String, state: State<'_, AppState>) -> Result<OpenModelRespo
             parts: loaded.parts,
             glb_bytes: loaded.glb_bytes,
             unit: loaded.unit,
+            track: loaded.stamp.track,
+            cad_interference: loaded.cad_interference.clone(),
         },
     );
 
@@ -241,6 +277,7 @@ fn open_model(path: String, state: State<'_, AppState>) -> Result<OpenModelRespo
         stamp: loaded.stamp,
         stats: loaded.stats,
         glb_base64,
+        cad_interference: loaded.cad_interference,
     })
 }
 
@@ -271,6 +308,7 @@ fn export_drawing(
         .lock()
         .map_err(|_| "State lock poisoned".to_owned())?;
     let doc = guard.get(&tab_id).ok_or("Tab khong ton tai")?;
+    ensure_cad_overlap_free(doc)?;
     let sheet = forma_drawing::export_tcvn::compose_sheet(&doc.parts, &config);
 
     match format.to_ascii_lowercase().as_str() {
@@ -304,6 +342,7 @@ fn batch_export_parts(
         .lock()
         .map_err(|_| "State lock poisoned".to_owned())?;
     let doc = guard.get(&tab_id).ok_or("Tab khong ton tai")?;
+    ensure_cad_overlap_free(doc)?;
 
     let dir = Path::new(&out_dir);
     std::fs::create_dir_all(dir).map_err(|e| format!("Loi tao thu muc: {e}"))?;
@@ -388,9 +427,50 @@ fn export_step(
         .lock()
         .map_err(|_| "State lock poisoned".to_owned())?;
     let doc = guard.get(&tab_id).ok_or("Tab khong ton tai")?;
+    ensure_cad_overlap_free(doc)?;
     let refs: Vec<(&str, &PolyMesh)> = doc.parts.iter().map(|(n, m)| (n.as_str(), m)).collect();
     let step_bytes = forma_core::export::write_scene_step_bytes_with_unit(&refs, doc.unit)?;
     std::fs::write(&save_path, &step_bytes).map_err(|e| format!("Loi ghi STEP: {e}"))?;
+    Ok(save_path)
+}
+
+#[derive(Serialize)]
+struct LoadedAssetResponse {
+    file_name: String,
+    file_path: String,
+    ext: String,
+    stats: GlbAssetStats,
+    glb_base64: String,
+}
+
+#[tauri::command]
+fn load_asset_glb(path: String) -> Result<LoadedAssetResponse, String> {
+    let loaded = load_model_from_disk(&path)?;
+    let glb_base64 = base64::engine::general_purpose::STANDARD.encode(&loaded.glb_bytes);
+    Ok(LoadedAssetResponse {
+        file_name: loaded.file_name,
+        file_path: path,
+        ext: loaded.ext,
+        stats: loaded.stats,
+        glb_base64,
+    })
+}
+
+#[tauri::command]
+fn save_assembled_glb(
+    glb_base64: String,
+    mut stamp: FormaStamp,
+    save_path: String,
+) -> Result<String, String> {
+    let raw_bytes = base64::engine::general_purpose::STANDARD
+        .decode(glb_base64.as_bytes())
+        .map_err(|e| format!("Loi giai ma GLB base64: {e}"))?;
+    if raw_bytes.len() < 12 || &raw_bytes[0..4] != b"glTF" {
+        return Err("Du lieu GLB xuat ra khong hop le (thieu header glTF)".to_owned());
+    }
+    stamp.track = TrackMode::Game;
+    let out = write_glb_stamp(&raw_bytes, &stamp)?;
+    std::fs::write(&save_path, &out).map_err(|e| format!("Loi ghi GLB: {e}"))?;
     Ok(save_path)
 }
 
@@ -406,6 +486,9 @@ fn save_stamped_glb(
         .lock()
         .map_err(|_| "State lock poisoned".to_owned())?;
     let doc = guard.get(&tab_id).ok_or("Tab khong ton tai")?;
+    if stamp.track == TrackMode::Cad {
+        ensure_cad_overlap_free(doc)?;
+    }
     let out = write_glb_stamp(&doc.glb_bytes, &stamp)?;
     std::fs::write(&save_path, &out).map_err(|e| format!("Loi ghi GLB: {e}"))?;
     Ok(save_path)
@@ -528,6 +611,19 @@ fn run_headless_tcvn_batch(args: &[String]) -> Result<(), String> {
     }
 
     let loaded = load_model_from_disk(&file_path)?;
+    if loaded.stamp.track == TrackMode::Cad && !loaded.cad_interference.passed {
+        let details = loaded
+            .cad_interference
+            .violations
+            .iter()
+            .map(|v| v.message.as_str())
+            .collect::<Vec<_>>()
+            .join("\n  - ");
+        return Err(format!(
+            "CRITICAL CAD OVERLAP BLOCKED (--tcvn-batch aborted, {} violation(s)):\n  - {details}",
+            loaded.cad_interference.violations.len()
+        ));
+    }
     let dir = Path::new(&out_dir);
     std::fs::create_dir_all(dir).map_err(|e| format!("Loi tao thu muc: {e}"))?;
 
@@ -609,6 +705,44 @@ fn run_headless_tcvn_batch(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn acquire_webview2_profile_guard() -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_some() {
+        return None;
+    }
+
+    let lock_dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let lock_path = lock_dir.join("forma-studio-webview.lock");
+
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&lock_path)
+    {
+        Ok(file) => Some(file),
+        Err(_) => {
+            // Another instance holds the default WebView2 profile: isolate this instance's
+            // WebView2 user data folder so it launches cleanly instead of panicking with 0x800700AA.
+            let isolated = std::env::temp_dir()
+                .join(format!("forma-studio-wv2-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&isolated);
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &isolated);
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn acquire_webview2_profile_guard() -> Option<std::fs::File> {
+    None
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -674,6 +808,10 @@ pub fn run() {
         args.into_iter().filter(|a| !a.starts_with('-')).collect()
     };
 
+    // Guard against WebView2 HRESULT(0x800700AA) "The requested resource is in use."
+    // when another forma-studio.exe GUI instance is still open or shutting down.
+    let _webview_lock_guard = acquire_webview2_profile_guard();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
@@ -688,6 +826,8 @@ pub fn run() {
             save_snapshot_png,
             finish_snapshot,
             open_model,
+            load_asset_glb,
+            save_assembled_glb,
             generate_drawing,
             export_drawing,
             batch_export_parts,
